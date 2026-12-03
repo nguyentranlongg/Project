@@ -27,7 +27,15 @@ import org.springframework.stereotype.Service;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -55,6 +63,51 @@ public class GmailServiceImpl implements GmailService {
     TemplateEngine templateEngine;
 
     private static final String LOGIN_OTP_PREFIX = "otp:login:";
+
+    /** URL Google Apps Script dùng để gửi mail qua HTTPS (khi host chặn SMTP, ví dụ Render Free). Để trống = dùng SMTP. */
+    @NonFinal
+    @Value("${mail.relay-url:}")
+    String MAIL_RELAY_URL;
+
+    @NonFinal
+    @Value("${mail.relay-secret:}")
+    String MAIL_RELAY_SECRET;
+
+    private void sendHtml(String to, String subject, String html) {
+        if (MAIL_RELAY_URL != null && !MAIL_RELAY_URL.isBlank()) {
+            try {
+                String body = new ObjectMapper().writeValueAsString(Map.of(
+                        "secret", MAIL_RELAY_SECRET, "to", to, "subject", subject, "html", html));
+                HttpClient client = HttpClient.newBuilder()
+                        .followRedirects(HttpClient.Redirect.NORMAL)
+                        .connectTimeout(Duration.ofSeconds(15)).build();
+                HttpResponse<String> res = client.send(HttpRequest.newBuilder(URI.create(MAIL_RELAY_URL.trim()))
+                                .timeout(Duration.ofSeconds(30))
+                                .header("Content-Type", "application/json")
+                                .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                if (res.statusCode() >= 400 || !res.body().contains("\"ok\":true"))
+                    throw new RuntimeException("Mail relay failed: HTTP " + res.statusCode() + " " + res.body());
+                return;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
+            } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        MimeMessage mime = javaMailSender.createMimeMessage();
+        try {
+            MimeMessageHelper helper = new MimeMessageHelper(mime, true);
+            helper.setFrom(ADMIN_GMAIL);
+            helper.setTo(to);
+            helper.setSubject(subject);
+            helper.setText(html, true);
+        } catch (MessagingException e) {
+            throw new RuntimeException(e);
+        }
+        javaMailSender.send(mime);
+    }
 
     /** Lấy tài khoản đang đăng nhập (subject của JWT = credential). */
     private AccountCredential currentAccount() {
@@ -100,17 +153,7 @@ public class GmailServiceImpl implements GmailService {
 
         String htmlContent = templateEngine.process("email/admin-otp.html", context);
 
-        MimeMessage mime = javaMailSender.createMimeMessage();
-        try {
-            MimeMessageHelper helper = new MimeMessageHelper(mime, true);
-            helper.setFrom(ADMIN_GMAIL);   // Gmail hệ thống (tài khoản SMTP)
-            helper.setTo(recipient);       // Gmail của người đang đăng nhập
-            helper.setSubject("OTP Verification");
-            helper.setText(htmlContent, true);
-        } catch (MessagingException e) {
-            throw new RuntimeException(e);
-        }
-        javaMailSender.send(mime);
+        sendHtml(recipient, "OTP Verification", htmlContent);
 
         // Không trả OTP về client, chỉ trả email đã che bớt
         return OtpVerificationResponse.builder()
@@ -136,18 +179,7 @@ public class GmailServiceImpl implements GmailService {
 
         String htmlContent = templateEngine.process("email/customer-otp.html", context);
 
-        MimeMessage mime = javaMailSender.createMimeMessage();
-        try {
-            MimeMessageHelper helper = new MimeMessageHelper(mime, true);
-            helper.setFrom(ADMIN_GMAIL);          // Gmail hệ thống
-            helper.setTo(request.getEmail());          // Gmail khách
-            helper.setSubject("OTP Quên mật khẩu");
-            helper.setText(htmlContent, true);
-        } catch (MessagingException e) {
-            throw new RuntimeException(e);
-        }
-
-        javaMailSender.send(mime);
+        sendHtml(request.getEmail(), "OTP Quên mật khẩu", htmlContent);
 
         return ForgetPasswordOTPResponse.builder()
                 .valid(true)
