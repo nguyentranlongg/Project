@@ -1,8 +1,9 @@
 import axios from "axios";
 import { getAccessToken, getRefreshToken, updateTokens, clearTokens } from "./tokenStorage";
+import { API_BASE_URL } from "./apiBase";
 
 const axiosClient = axios.create({
-  baseURL: "http://localhost:8082",
+  baseURL: API_BASE_URL,
   headers: {
     "Content-Type": "application/json",
   },
@@ -10,7 +11,7 @@ const axiosClient = axios.create({
 
 // --- NEW: axios riêng để gọi refresh (không có interceptor request) ---
 const refreshClient = axios.create({
-  baseURL: "http://localhost:8082",
+  baseURL: API_BASE_URL,
   headers: {
     "Content-Type": "application/json",
   },

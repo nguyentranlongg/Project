@@ -5,6 +5,7 @@ import { Link, useLocation } from "react-router-dom";
 import authApi from "../apis/authApi";
 import cartApi from "../../cart/apis/cartApi";
 import logoImg from "../../../assets/logo/logo.jpg";
+import { API_BASE_URL } from "../../../utils/apiBase";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
@@ -208,7 +209,7 @@ export default function LoginForm() {
     try {
       console.log("Đã lấy được code từ Google:", code);
 
-      const res = await fetch("http://localhost:8082/auth-management/api/v1/auth/google", {
+      const res = await fetch(`${API_BASE_URL}/auth-management/api/v1/auth/google`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: code }),
@@ -247,7 +248,7 @@ export default function LoginForm() {
     const idToken = response.credential;
 
     // Gửi lên backend
-    fetch("http://localhost:8080/auth-management/api/v1/auth/google", {
+    fetch(`${API_BASE_URL}/auth-management/api/v1/auth/google`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: idToken }),

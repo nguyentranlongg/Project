@@ -4,6 +4,7 @@ import HomeBanner from "../components/HomeBanner";
 import FeaturedCategories from "../components/FeaturedCategories";
 import FeaturedProducts from "../components/FeaturedProducts";
 import cartApi from "../../cart/apis/cartApi"; // Import api cart để sync giỏ hàng nếu cần
+import { API_BASE_URL } from "../../../utils/apiBase";
 
 export default function HomePage() {
   const location = useLocation();
@@ -27,7 +28,7 @@ export default function HomePage() {
       console.log("Đang xử lý Google Code tại HomePage:", code);
 
       // Gọi API Backend (Port 8082 như code cũ của bạn)
-      const res = await fetch("http://localhost:8082/auth-management/api/v1/auth/google", {
+      const res = await fetch(`${API_BASE_URL}/auth-management/api/v1/auth/google`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: code }),

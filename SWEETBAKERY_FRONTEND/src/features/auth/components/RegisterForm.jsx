@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { API_BASE_URL } from "../../../utils/apiBase";
 
 // --- ICONS ---
 const UserIcon = ({ className }) => (
@@ -194,7 +195,7 @@ export default function RegisterForm() {
     setLoading(true);
     try {
       const response = await fetch(
-        "http://localhost:8082/customer-management/api/v1/customers/register",
+        `${API_BASE_URL}/customer-management/api/v1/customers/register`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
