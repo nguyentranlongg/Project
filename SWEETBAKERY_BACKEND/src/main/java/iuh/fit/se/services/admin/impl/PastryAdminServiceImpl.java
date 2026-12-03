@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class PastryAdminServiceImpl implements PastryAdminService {
+    jakarta.persistence.EntityManager entityManager;
 
     PastryRepository pastryRepository;
     PastryCategoryRepository pastryCategoryRepository;
@@ -124,14 +125,21 @@ public class PastryAdminServiceImpl implements PastryAdminService {
         Pastry pastry = pastryRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Pastry not found"));
 
-        // Nếu đã từng nằm trong order -> chỉ soft delete
-        if (pastry.getOrderDetails() != null && !pastry.getOrderDetails().isEmpty()) {
+        // Bánh đã có lịch sử (đơn hàng, lô sản xuất, phiếu nhập, điều chỉnh tồn) -> chỉ ngừng bán (soft delete)
+        if (countRefs("OrderDetail", "pastry", id) + countRefs("PastryBatch", "pastry", id)
+                + countRefs("InventoryReceiptDetail", "product", id) + countRefs("StockAdjustment", "product", id) > 0) {
             pastry.setStatus(PastryStatus.DISCONTINUED);
             pastryRepository.save(pastry);
-        } else {
-            // Chưa có trong đơn hàng -> có thể xoá hẳn
-            pastryRepository.delete(pastry);
+            return false;
         }
+        // Chưa có lịch sử -> xoá hẳn (bỏ khỏi giỏ hàng trước)
+        entityManager.createQuery("delete from CartItem c where c.pastry.id = :id").setParameter("id", id).executeUpdate();
+        pastryRepository.delete(pastry);
         return true;
+    }
+
+    private long countRefs(String entity, String field, String id) {
+        return entityManager.createQuery("select count(e) from " + entity + " e where e." + field + ".id = :id", Long.class)
+                .setParameter("id", id).getSingleResult();
     }
 }

@@ -54,10 +54,12 @@ public class PastryAdminController {
 
     @DeleteMapping("/{id}")
     public ApiResponse<?> delete(@PathVariable String id) {
+        boolean hardDeleted = pastryAdminService.delete(id);
         return ApiResponse.builder()
                 .code(HttpCode.OK.getCODE())
-                .message(HttpCode.OK.getMESSAGE())
-                .data(pastryAdminService.delete(id))
+                .message(hardDeleted ? "Đã xóa bánh."
+                        : "Bánh đã có lịch sử bán hàng/kho nên được chuyển sang trạng thái Ngừng bán.")
+                .data(hardDeleted)
                 .build();
     }
 

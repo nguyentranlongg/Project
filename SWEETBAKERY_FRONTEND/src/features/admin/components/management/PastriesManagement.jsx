@@ -126,10 +126,11 @@ export default function PastriesManagement() {
   const handleDelete = async (id) => {
     if (!window.confirm("Xác nhận xóa bánh này?")) return;
     try {
-      await adminApi.deletePastry(id);
+      const res = await adminApi.deletePastry(id);
       await loadData();
+      if (res?.data?.message) alert(res.data.message);
     } catch (err) {
-      alert("Xóa thất bại!");
+      alert(err?.response?.data?.message || "Xóa thất bại!");
     }
   };
 
@@ -397,6 +398,49 @@ export default function PastriesManagement() {
         )}
       </tbody>
     </table>
+  </div>
+
+  {/* PHÂN TRANG */}
+  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 text-sm text-slate-600">
+    <span>
+      Hiển thị {sortedData.length === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + ITEMS_PER_PAGE, sortedData.length)} / {sortedData.length} bánh
+    </span>
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+        disabled={currentPage === 1}
+        className="p-2 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-50"
+      >
+        <ChevronLeft size={16} />
+      </button>
+      {Array.from({ length: totalPages }, (_, i) => i + 1)
+        .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
+        .map((p, i, arr) => (
+          <React.Fragment key={p}>
+            {i > 0 && p - arr[i - 1] > 1 && <span className="px-1">…</span>}
+            <button
+              type="button"
+              onClick={() => setCurrentPage(p)}
+              className={`min-w-9 px-3 py-1.5 rounded-lg border ${
+                p === currentPage
+                  ? "bg-amber-600 border-amber-600 text-white"
+                  : "border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              {p}
+            </button>
+          </React.Fragment>
+        ))}
+      <button
+        type="button"
+        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+        disabled={currentPage === totalPages}
+        className="p-2 rounded-lg border border-slate-200 disabled:opacity-40 hover:bg-slate-50"
+      >
+        <ChevronRight size={16} />
+      </button>
+    </div>
   </div>
 </div>
 
