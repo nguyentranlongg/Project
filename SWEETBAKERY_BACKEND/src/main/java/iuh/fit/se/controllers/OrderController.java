@@ -8,6 +8,10 @@ import iuh.fit.se.services.OrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import lombok.AccessLevel;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import iuh.fit.se.services.InvoiceService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,6 +24,21 @@ import java.util.List;
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class OrderController {
     OrderService orderService;
+    InvoiceService invoiceService;
+
+    // Khách tải hoá đơn PDF của đơn đã thanh toán (chỉ đơn của chính mình)
+    @GetMapping("/{id}/invoice")
+    public ResponseEntity<byte[]> downloadInvoice(@PathVariable String id) {
+        return pdf(invoiceService.generateInvoiceForCurrentCustomer(id), id);
+    }
+
+    public static ResponseEntity<byte[]> pdf(byte[] bytes, String orderId) {
+        String filename = "hoa-don-" + orderId + ".pdf";
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString())
+                .body(bytes);
+    }
 
     @PostMapping("/checkout")
     public ResponseEntity<?> checkout(@RequestBody OrderRequest request) {

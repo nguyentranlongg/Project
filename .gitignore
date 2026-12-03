@@ -4,3 +4,7 @@ SWEETBAKERY_BACKEND/LOG_FILE_IS_UNDEFINED*
 **/.env
 application-local.properties
 **/application-local.properties
+
+.DS_Store
+**/.DS_Store
+node_modules/

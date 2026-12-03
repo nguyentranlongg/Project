@@ -3,6 +3,7 @@ import { MenuIcon } from "./icons";
 import { useNavigate } from "react-router-dom";
 import authApi from "../../auth/apis/authApi";
 import adminApi from "../apis/adminApi";
+import { getAccessToken } from "../../../utils/tokenStorage";
 
 const WAREHOUSE_ROLES = ["INVENTORY_MANAGER", "IMPORT_STAFF", "ADMIN"];
 
@@ -15,7 +16,7 @@ export default function HeaderBar({ onToggleSidebar }) {
 
   useEffect(() => {
     const fetchUserInfo = async () => {
-      const token = localStorage.getItem("access_token");
+      const token = getAccessToken();
       if (!token) {
         navigate("/admin");
         return;

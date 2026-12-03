@@ -10,6 +10,11 @@ import jakarta.validation.Valid;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import iuh.fit.se.services.InvoiceService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -20,6 +25,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OrderAdminController {
     OrderAdminService orderAdminService;
+    InvoiceService invoiceService;
+
+    // Nhân viên tải hoá đơn PDF của mọi đơn đã thanh toán
+    @GetMapping("/{id}/invoice")
+    ResponseEntity<byte[]> downloadInvoice(@PathVariable String id) {
+        return iuh.fit.se.controllers.OrderController.pdf(invoiceService.generateInvoiceForStaff(id), id);
+    }
 
     @GetMapping
     ApiResponse<List<OrderResponse>> getAllOrders() {

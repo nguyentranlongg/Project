@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getAccessToken, getRefreshToken, updateTokens, clearTokens } from "./tokenStorage";
 
 const axiosClient = axios.create({
   baseURL: "http://localhost:8082",
@@ -32,7 +33,7 @@ const processQueue = (error, token = null) => {
 
 // 1. Request interceptor: gắn access_token
 axiosClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem("access_token");
+  const token = getAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -66,7 +67,7 @@ axiosClient.interceptors.response.use(
       originalRequest._retry = true;
       isRefreshing = true;
 
-      const refreshToken = localStorage.getItem("refresh_token");
+      const refreshToken = getRefreshToken();
 
       try {
         const rs = await refreshClient.post(
@@ -76,10 +77,7 @@ axiosClient.interceptors.response.use(
 
         const { accessToken, refreshToken: newRefreshToken } = rs.data.data;
 
-        localStorage.setItem("access_token", accessToken);
-        if (newRefreshToken) {
-          localStorage.setItem("refresh_token", newRefreshToken);
-        }
+        updateTokens(accessToken, newRefreshToken);
 
         axiosClient.defaults.headers.common[
           "Authorization"
@@ -90,8 +88,7 @@ axiosClient.interceptors.response.use(
         return axiosClient(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
+        clearTokens();
 
         try {
           localStorage.removeItem("cart");

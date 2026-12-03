@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useParams, useNavigate } from "react-router-dom"
 import orderApi from "../cart/apis/orderApi"
+import { canExportInvoice, downloadInvoice } from "../../utils/invoice"
 
 function formatPrice(v) {
     if (v == null) return ""
@@ -37,6 +38,7 @@ export default function OrderDetailPage() {
     const navigate = useNavigate()
     const [order, setOrder] = useState(null)
     const [loading, setLoading] = useState(true)
+    const [exporting, setExporting] = useState(false)
 
     useEffect(() => {
         let mounted = true
@@ -110,7 +112,21 @@ export default function OrderDetailPage() {
                         </div>
                     </div>
 
-                    <div className="mt-6 flex justify-end">
+                    <div className="mt-6 flex flex-wrap justify-end gap-3">
+                        {canExportInvoice(order) && (
+                            <button
+                                onClick={async () => {
+                                    setExporting(true)
+                                    try { await downloadInvoice(order.id, "customer") }
+                                    catch (e) { alert(e.message) }
+                                    finally { setExporting(false) }
+                                }}
+                                disabled={exporting}
+                                className="rounded-full border border-amber-800 px-4 py-2 font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-60"
+                            >
+                                {exporting ? "Đang xuất..." : "Xuất hoá đơn (PDF)"}
+                            </button>
+                        )}
                         <button onClick={() => navigate('/orders')} className="rounded-full bg-amber-800 px-4 py-2 text-white">Quay lại danh sách</button>
                     </div>
                 </div>

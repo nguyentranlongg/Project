@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import adminApi from "./../../apis/adminApi";
+import { canExportInvoice, downloadInvoice } from "../../../../utils/invoice";
 
 function formatPrice(v) {
   if (v == null) return "";
@@ -109,6 +110,18 @@ export default function OrdersManagement() {
   const [filteredOrders, setFilteredOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [exportingId, setExportingId] = useState(null);
+
+  const handleExportInvoice = async (orderId) => {
+    setExportingId(orderId);
+    try {
+      await downloadInvoice(orderId, "staff");
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setExportingId(null);
+    }
+  };
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [confirmOrderId, setConfirmOrderId] = useState(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -148,6 +161,11 @@ export default function OrdersManagement() {
     order.trangThai !== "CANCELLED" &&
     order.trangThai !== "COMPLETED";
 
+  // Đơn chuyển khoản phải "Xác nhận QR" (đã nhận tiền) trước rồi mới được xác nhận đơn
+  const canConfirmOrder = (order) =>
+    (order.trangThai === "PAID" || order.trangThai === "PENDING") &&
+    !(isQrTransferMethod(order.paymentMethod) && !isPaymentPaid(order));
+
   const openQrModal = async (order) => {
     setQrOrder(order);
     setQrUrl("");
@@ -174,7 +192,7 @@ export default function OrdersManagement() {
       await fetchOrders();
     } catch (err) {
       console.error(err);
-      alert("Không xác nhận được thanh toán.");
+      alert(err.response?.data?.message || "Không xác nhận được thanh toán.");
     } finally {
       setQrConfirming(false);
     }
@@ -200,6 +218,10 @@ export default function OrdersManagement() {
       );
     }
 
+    // Mới nhất lên đầu
+    filtered = [...filtered].sort(
+      (a, b) => new Date(b.ngayDatHang || 0).getTime() - new Date(a.ngayDatHang || 0).getTime()
+    );
     setFilteredOrders(filtered);
   }, [orders, statusFilter, searchTerm]);
 
@@ -369,12 +391,21 @@ export default function OrdersManagement() {
                         Xác nhận QR
                       </button>
                     )}
-                    {(order.trangThai === "PAID" || order.trangThai === "PENDING") && (
+                    {canConfirmOrder(order) && (
                       <button
                         onClick={() => handleConfirmOrder(order.id)}
                         className="text-blue-600 hover:text-blue-700 font-medium"
                       >
                         Xác nhận
+                      </button>
+                    )}
+                    {canExportInvoice(order) && (
+                      <button
+                        onClick={() => handleExportInvoice(order.id)}
+                        disabled={exportingId === order.id}
+                        className="text-slate-700 hover:text-slate-900 font-medium disabled:opacity-50"
+                      >
+                        {exportingId === order.id ? "Đang xuất..." : "Hoá đơn"}
                       </button>
                     )}
                     {order.trangThai === "REFUND_PENDING" && (
@@ -484,7 +515,16 @@ export default function OrdersManagement() {
                 </div>
               </div>
             </div>
-            <div className="border-t border-slate-200 bg-slate-50 px-6 py-4">
+            <div className="flex gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
+              {canExportInvoice(selectedOrder) && (
+                <button
+                  onClick={() => handleExportInvoice(selectedOrder.id)}
+                  disabled={exportingId === selectedOrder.id}
+                  className="rounded-lg bg-amber-600 px-4 py-2 text-white hover:bg-amber-700 disabled:opacity-60"
+                >
+                  {exportingId === selectedOrder.id ? "Đang xuất..." : "Xuất hoá đơn (PDF)"}
+                </button>
+              )}
               <button
                 onClick={() => setShowDetailModal(false)}
                 className="rounded-lg bg-slate-600 px-4 py-2 text-white hover:bg-slate-700"

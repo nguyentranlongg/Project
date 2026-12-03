@@ -1,6 +1,6 @@
 // src/components/common/AiChatBox.jsx
 import { useState, useRef, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 // --- ICONS ---
 const RobotIcon = ({ className }) => (
@@ -21,108 +21,154 @@ const XMarkIcon = ({ className }) => (
   </svg>
 );
 
-export default function AiChatBox() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState([
-    { id: 1, text: "Xin chào! Mình là trợ lý AI của Sweet Bakery. Bạn cần tìm bánh gì hay cần tư vấn không ạ?", sender: "bot" }
-  ]);
-  const [inputText, setInputText] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  
-  const navigate = useNavigate();
-  const messagesEndRef = useRef(null);
+const API_URL = "http://localhost:8082/api/chat";
+const STORAGE_KEY = "ai_chat_messages";
+const MAX_LENGTH = 500;
+const HISTORY_LIMIT = 10;
+const REQUEST_TIMEOUT_MS = 60000;
+const WELCOME = {
+  id: 1,
+  text: "Xin chào! Mình là trợ lý AI của Sweet Bakery. Bạn cần tìm bánh gì hay cần tư vấn không ạ?",
+  sender: "bot",
+  welcome: true,
+};
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
+function loadMessages() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
+    if (Array.isArray(saved) && saved.length) return saved;
+  } catch {
+    /* bỏ qua */
+  }
+  return [WELCOME];
+}
 
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages, isOpen]);
-
-  // HÀM QUAN TRỌNG: Xử lý cú pháp [Tên](ID) thành Link
-  const renderMessageContent = (text) => {
-    // Regex tìm chuỗi dạng: [Tên Bánh](ID)
-    const regex = /\[(.*?)\]\((.*?)\)/g;
-    
-    let parts = [];
-    let lastIndex = 0;
-    let match;
-
-    // Lặp qua các kết quả tìm thấy
-    while ((match = regex.exec(text)) !== null) {
-      // 1. Thêm phần text thường trước link (nếu có)
-      if (match.index > lastIndex) {
-        parts.push(text.substring(lastIndex, match.index));
-      }
-
-      const productName = match[1]; // Tên bánh (trong ngoặc vuông)
-      const productId = match[2];   // ID bánh (trong ngoặc tròn)
-
-      // 2. Thêm Link vào mảng hiển thị
+// Định dạng inline: **đậm** và [Tên bánh](ID) -> link tới trang sản phẩm
+function renderInline(text, keyPrefix) {
+  const regex = /\*\*(.+?)\*\*|\[([^\]]+)\]\(([A-Za-z0-9_-]+)\)/g;
+  const parts = [];
+  let last = 0;
+  let m;
+  while ((m = regex.exec(text)) !== null) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    const key = `${keyPrefix}-${m.index}`;
+    if (m[1] !== undefined) {
+      parts.push(<strong key={key}>{m[1]}</strong>);
+    } else {
       parts.push(
-        <Link 
-          key={match.index} 
-          to={`/product/${productId}`}
-          className="font-bold text-blue-600 underline hover:text-blue-800 mx-1"
-          onClick={() => {
-             // Tùy chọn: Có thể đóng chat khi bấm link nếu muốn gọn màn hình
-             // setIsOpen(false); 
-          }}
-        >
-          {productName}
+        <Link key={key} to={`/product/${m[3]}`} className="font-semibold text-amber-700 underline hover:text-amber-900">
+          {m[2]}
         </Link>
       );
-
-      lastIndex = regex.lastIndex;
     }
+    last = regex.lastIndex;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
 
-    // 3. Thêm phần text còn lại sau link cuối cùng
-    if (lastIndex < text.length) {
-      parts.push(text.substring(lastIndex));
+// Định dạng theo dòng: gạch đầu dòng "* " / "- " và xuống dòng
+function renderMessageContent(text) {
+  const lines = String(text || "").split("\n");
+  return lines.map((raw, i) => {
+    const line = raw.trimEnd();
+    if (!line.trim()) return <div key={i} className="h-2" />;
+    const bullet = line.match(/^\s*[*\-•]\s+(.*)$/);
+    if (bullet) {
+      return (
+        <div key={i} className="flex gap-1.5 pl-1">
+          <span className="select-none">•</span>
+          <span>{renderInline(bullet[1], i)}</span>
+        </div>
+      );
     }
+    return <div key={i}>{renderInline(line, i)}</div>;
+  });
+}
 
-    // Nếu không có link nào, trả về text gốc
-    return parts.length > 0 ? parts : text;
-  };
+export default function AiChatBox() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [messages, setMessages] = useState(loadMessages);
+  const [inputText, setInputText] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const messagesEndRef = useRef(null);
 
-  // Hàm gửi tin nhắn
-  const handleSendMessage = async (e) => {
-    e.preventDefault();
-    if (!inputText.trim()) return;
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, isOpen, isLoading]);
 
-    // 1. Thêm tin nhắn User
-    const userMsg = { id: Date.now(), text: inputText, sender: "user" };
-    setMessages((prev) => [...prev, userMsg]);
-    setInputText("");
-    setIsLoading(true);
-
+  // Giữ cuộc trò chuyện khi chuyển trang (ví dụ bấm vào link bánh)
+  useEffect(() => {
     try {
-      // 2. Gọi API Backend (Cổng 8082)
-      const response = await fetch("http://localhost:8082/api/chat", {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-40)));
+    } catch {
+      /* bỏ qua */
+    }
+  }, [messages]);
+
+  const sendToBot = async (text, previous) => {
+    setIsLoading(true);
+    // Lịch sử gửi lên: bỏ lời chào mặc định và các tin lỗi
+    const history = previous
+      .filter((m) => !m.welcome && !m.error)
+      .slice(-HISTORY_LIMIT)
+      .map((m) => ({ role: m.sender === "user" ? "user" : "bot", text: m.text }));
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(API_URL, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ message: userMsg.text }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, history }),
+        signal: controller.signal,
       });
-
-      if (!response.ok) throw new Error("API Error");
-
-      const data = await response.json();
-
-      // 3. Thêm phản hồi Bot
-      const botMsg = { id: Date.now() + 1, text: data.reply, sender: "bot" };
-      setMessages((prev) => [...prev, botMsg]);
-
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.reply) throw new Error(data.reply || "API Error");
+      setMessages((prev) => [...prev, { id: Date.now() + 1, text: data.reply, sender: "bot" }]);
     } catch (error) {
       console.error("Chat error:", error);
-      const errorMsg = { id: Date.now() + 1, text: "Xin lỗi, hệ thống đang bận. Vui lòng thử lại sau.", sender: "bot" };
-      setMessages((prev) => [...prev, errorMsg]);
+      const text =
+        error.name === "AbortError"
+          ? "Trợ lý phản hồi quá lâu."
+          : error.message && error.message !== "API Error" && !error.message.startsWith("Failed to fetch")
+            ? error.message
+            : "Không kết nối được tới máy chủ.";
+      setMessages((prev) => [...prev, { id: Date.now() + 1, text, sender: "bot", error: true, retryOf: text }]);
     } finally {
+      clearTimeout(timer);
       setIsLoading(false);
     }
   };
+
+  const handleSendMessage = (e) => {
+    e.preventDefault();
+    const text = inputText.trim().slice(0, MAX_LENGTH);
+    if (!text || isLoading) return;
+    const userMsg = { id: Date.now(), text, sender: "user" };
+    const previous = messages;
+    setMessages((prev) => [...prev, userMsg]);
+    setInputText("");
+    sendToBot(text, previous);
+  };
+
+  // Thử lại câu hỏi gần nhất sau khi lỗi
+  const handleRetry = () => {
+    if (isLoading) return;
+    const lastUserIdx = messages.map((m) => m.sender).lastIndexOf("user");
+    if (lastUserIdx < 0) return;
+    const text = messages[lastUserIdx].text;
+    const previous = messages.slice(0, lastUserIdx);
+    setMessages(messages.slice(0, lastUserIdx + 1)); // bỏ tin lỗi
+    sendToBot(text, previous);
+  };
+
+  const handleClear = () => {
+    if (isLoading) return;
+    setMessages([WELCOME]);
+  };
+
+  const lastMessage = messages[messages.length - 1];
 
   return (
     // SỬA THÀNH:
@@ -148,25 +194,45 @@ export default function AiChatBox() {
               </p>
             </div>
           </div>
-          <button onClick={() => setIsOpen(false)} className="rounded-full p-1 hover:bg-white/20">
-            <XMarkIcon className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={handleClear}
+              disabled={isLoading}
+              title="Bắt đầu cuộc trò chuyện mới"
+              className="rounded-full px-2 py-1 text-[11px] hover:bg-white/20 disabled:opacity-50"
+            >
+              Làm mới
+            </button>
+            <button onClick={() => setIsOpen(false)} className="rounded-full p-1 hover:bg-white/20">
+              <XMarkIcon className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Nội dung tin nhắn */}
-        <div className="h-80 overflow-y-auto bg-stone-50 p-4">
+        <div className="h-96 overflow-y-auto bg-stone-50 p-4">
           <div className="flex flex-col gap-3">
             {messages.map((msg) => (
               <div
                 key={msg.id}
-                className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${
+                className={`max-w-[85%] break-words rounded-2xl px-3 py-2 text-sm leading-relaxed shadow-sm ${
                   msg.sender === "user"
-                    ? "self-end bg-amber-600 text-white rounded-br-none"
-                    : "self-start bg-white text-stone-700 rounded-bl-none border border-stone-100"
+                    ? "self-end bg-amber-600 text-white rounded-br-none whitespace-pre-wrap"
+                    : msg.error
+                      ? "self-start bg-red-50 text-red-700 rounded-bl-none border border-red-100"
+                      : "self-start bg-white text-stone-700 rounded-bl-none border border-stone-100"
                 }`}
               >
-                {/* Gọi hàm render để xử lý link nếu có */}
-                {renderMessageContent(msg.text)}
+                {msg.sender === "user" ? msg.text : renderMessageContent(msg.text)}
+                {msg.error && msg === lastMessage && (
+                  <button
+                    onClick={handleRetry}
+                    disabled={isLoading}
+                    className="mt-2 block rounded-full bg-red-600 px-3 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    Thử lại
+                  </button>
+                )}
               </div>
             ))}
             
@@ -192,6 +258,7 @@ export default function AiChatBox() {
               placeholder="Hỏi gì đó về bánh..."
               className="flex-1 bg-transparent text-sm text-stone-700 placeholder-stone-400 focus:outline-none"
               value={inputText}
+              maxLength={MAX_LENGTH}
               onChange={(e) => setInputText(e.target.value)}
               disabled={isLoading}
             />

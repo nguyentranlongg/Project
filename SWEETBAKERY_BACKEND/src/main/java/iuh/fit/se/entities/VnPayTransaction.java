@@ -28,4 +28,8 @@ public class VnPayTransaction {
     private String status; // PENDING, PAID, FAILED
 
     private LocalDateTime createdAt;
+
+    // Địa chỉ deep link quay về app mobile sau khi thanh toán (null = web)
+    @Column(name = "client_return_url", length = 500)
+    private String clientReturnUrl;
 }

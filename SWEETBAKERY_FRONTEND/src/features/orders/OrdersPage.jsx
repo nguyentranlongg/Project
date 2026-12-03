@@ -99,6 +99,11 @@ export default function OrdersPage() {
         // thì dọn giỏ hàng local và xóa query param khỏi URL.
         try {
             const params = new URLSearchParams(location.search)
+            if (params.get("status") === "failed") {
+                // VNPay huỷ / thất bại: giữ nguyên giỏ hàng để khách thanh toán lại
+                navigate("/orders", { replace: true })
+                setTimeout(() => alert("Thanh toán VNPay chưa thành công, đơn hàng chưa được tạo. Giỏ hàng của bạn vẫn được giữ nguyên."), 0)
+            }
             if (params.get("fromPayment") === "1") {
                 localStorage.removeItem("cart")
                 window.dispatchEvent(new CustomEvent("cart_update"))

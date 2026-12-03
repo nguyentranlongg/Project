@@ -166,6 +166,7 @@ public class OrderServiceImpl implements OrderService {
             order.setId(tx.getId());
             order.setNgayDatHang(LocalDateTime.now());
             order.setTrangThai(TrangThaiDH.PAID);
+            order.setPaymentStatus(PaymentStatus.PAID); // VNPay đã trả tiền thành công
             order.setCustomer(user);
             order.setPaymentMethod(req.getPaymentMethod() != null ? req.getPaymentMethod() : "VNPAY");
 
@@ -225,7 +226,7 @@ public class OrderServiceImpl implements OrderService {
         AccountCredential account = accountCredentialRepository.findByCredential(username);
         if (account == null || account.getUser() == null) return Collections.emptyList();
 
-        List<Order> orders = orderRepository.findByCustomer_Id(account.getUser().getId());
+        List<Order> orders = orderRepository.findByCustomer_IdOrderByNgayDatHangDesc(account.getUser().getId());
         List<OrderResponse> out = new ArrayList<>();
         for (Order o : orders) {
             // Mapping thủ công như cũ để tránh lỗi
@@ -251,6 +252,7 @@ public class OrderServiceImpl implements OrderService {
         r.setTongTien(o.getTongTien());
         r.setPaymentMethod(o.getPaymentMethod());
         r.setTrangThai(o.getTrangThai() == null ? null : o.getTrangThai().name());
+        r.setPaymentStatus(o.getPaymentStatus() == null ? null : o.getPaymentStatus().name());
         r.setCustomerAddress(o.getCustomer() != null ? o.getCustomer().getAddress() : null);
         r.setLyDoHuy(o.getLyDoHuy());
         r.setBankAccountName(o.getBankAccountName());

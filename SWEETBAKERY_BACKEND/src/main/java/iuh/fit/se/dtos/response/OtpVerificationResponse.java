@@ -20,4 +20,6 @@ public class OtpVerificationResponse {
     String otp;
     boolean valid;
     String resetPasswordToken;
+    // Email (đã che bớt) mà OTP được gửi tới, để hiển thị cho người dùng
+    String sentTo;
 }

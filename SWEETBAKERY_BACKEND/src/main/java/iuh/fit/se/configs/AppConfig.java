@@ -15,9 +15,9 @@ public class AppConfig {
         // Thời gian chờ kết nối (3 giây)
         factory.setConnectTimeout(3000);
 
-        // Thời gian chờ dữ liệu trả về (10 giây)
+        // Thời gian chờ dữ liệu trả về (20 giây, ChatService có giới hạn tổng 45 giây)
         // Nếu Gemini xử lý quá lâu, nó sẽ tự ngắt
-        factory.setReadTimeout(10000);
+        factory.setReadTimeout(20000);
 
         return new RestTemplate(factory);
     }

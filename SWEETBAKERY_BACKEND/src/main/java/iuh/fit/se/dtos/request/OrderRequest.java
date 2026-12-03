@@ -21,4 +21,6 @@ public class OrderRequest {
     String bankAccountNumber;
     String bankAccountId;
     String bankName;
+    // App mobile: deep link để quay lại app sau khi thanh toán VNPay (exp://... hoặc sweetbakerymobile://...)
+    String appReturnUrl;
 }
