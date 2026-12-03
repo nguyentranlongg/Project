@@ -72,15 +72,18 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     private String getUserName(String userId){
         Set<AccountCredential> accountCredentialSet = accountCredentialRepository.findAllByUserId(userId);
-        AccountCredential userNameAccount = accountCredentialSet.stream()
-                .filter(acc -> acc.getType().name().equalsIgnoreCase(AccountType.USERNAME.name()))
-                .toList().getFirst();
-        return userNameAccount.getCredential();
+        // Nhân viên chưa có tài khoản USERNAME thì trả null thay vì làm lỗi cả danh sách
+        return accountCredentialSet.stream()
+                .filter(acc -> acc.getType() == AccountType.USERNAME)
+                .findFirst()
+                .map(AccountCredential::getCredential)
+                .orElse(null);
     }
 
     private boolean getIsVerified(String userId){
         Set<AccountCredential> accountCredentialSet = accountCredentialRepository.findAllByUserId(userId);
-        return accountCredentialSet.stream().toList().getFirst().getIsVerified();
+        return accountCredentialSet.stream().findFirst()
+                .map(acc -> Boolean.TRUE.equals(acc.getIsVerified())).orElse(false);
     }
 
 }

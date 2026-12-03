@@ -61,7 +61,8 @@ public class UserServiceImpl implements UserService {
                             accountCredential.stream()
                                     .map(accountMapper::toAccountCredentialResponse).collect(Collectors.toSet())
                     );
-                    userResponse.setIsVerified(accountCredential.stream().toList().getFirst().getIsVerified());
+                    userResponse.setIsVerified(accountCredential.stream().findFirst()
+                            .map(acc -> Boolean.TRUE.equals(acc.getIsVerified())).orElse(false));
                     accountCredential.stream()
                             .filter(acc -> acc.getType().name().equalsIgnoreCase(AccountType.USERNAME.name()))
                             .findFirst().ifPresent(usernameAccount -> userResponse.setUsername(usernameAccount.getCredential()));

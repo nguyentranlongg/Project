@@ -155,17 +155,17 @@ public class CustomerServiceImpl implements CustomerService {
         Set<AccountCredential> accountCredentialSet =
                 accountCredentialRepository.findAllByUserId(userId);
 
-        AccountCredential acc = accountCredentialSet.stream()
+        return accountCredentialSet.stream()
                 .filter(a -> a.getType() == AccountType.USERNAME || a.getType() == AccountType.GOOGLE)
                 .findFirst()
-                .orElseThrow(() -> new RuntimeException("User has no username or google credential"));
-
-        return acc.getCredential();
+                .map(AccountCredential::getCredential)
+                .orElse(null);
     }
 
 
     private boolean getIsVerified(String userId){
         Set<AccountCredential> accountCredentialSet = accountCredentialRepository.findAllByUserId(userId);
-        return accountCredentialSet.stream().toList().getFirst().getIsVerified();
+        return accountCredentialSet.stream().findFirst()
+                .map(acc -> Boolean.TRUE.equals(acc.getIsVerified())).orElse(false);
     }
 }
