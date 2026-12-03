@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import authApi from "../../auth/apis/authApi";
 import { hasAdminPanelAccess } from "../constants/staffRoles";
+import { setTabTokens, clearTokens } from "../../../utils/tokenStorage";
 
 // --- ICONS ---
 const ShieldIcon = ({ className }) => (
@@ -130,8 +131,8 @@ export default function AdminLoginPage() {
         return;
       }
 
-      localStorage.setItem("access_token", accessToken);
-      localStorage.setItem("refresh_token", refreshToken);
+      // Lưu token riêng cho tab này (không ghi đè phiên ở tab khác)
+      setTabTokens(accessToken, refreshToken);
 
       // Step 2: Get user info and check role
       const userRes = await authApi.getInformation();
@@ -139,30 +140,27 @@ export default function AdminLoginPage() {
 
       if (!userData) {
         setError("Không thể lấy thông tin người dùng.");
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
+        clearTokens();
         setLoading(false);
         return;
       }
 
       if (!hasAdminPanelAccess(userData.roles)) {
         setError("Tài khoản không có quyền truy cập.");
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
+        clearTokens();
         setLoading(false);
         return;
       }
 
       // Store admin info temporarily for OTP verification
-      localStorage.setItem("admin_pending", JSON.stringify(userData));
+      sessionStorage.setItem("admin_pending", JSON.stringify(userData));
 
       // Navigate to OTP page
       navigate("/admin/verify-otp");
     } catch (err) {
       console.error(err);
       setError("Sai tên đăng nhập hoặc mật khẩu.");
-      localStorage.removeItem("access_token");
-      localStorage.removeItem("refresh_token");
+      clearTokens();
     } finally {
       setLoading(false);
     }

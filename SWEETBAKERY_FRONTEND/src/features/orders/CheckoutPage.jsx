@@ -70,6 +70,22 @@ export default function CheckoutPage() {
             setConfirmLoading(false)
             return
         }
+        if (paymentMethod === 'VNPAY') {
+            // Đơn chỉ được tạo sau khi VNPay báo thành công -> chưa xoá giỏ ở đây
+            // (trang Đơn hàng sẽ xoá giỏ khi quay về với ?fromPayment=1)
+            try {
+                const res = await orderApi.createVnPayTransaction(items, user.address)
+                const url = res?.data?.paymentUrl
+                if (!url) throw new Error('Không nhận được liên kết thanh toán')
+                window.location.href = url
+            } catch (e) {
+                console.error('Create VNPay transaction failed', e)
+                const msg = e?.response?.data?.error || e?.response?.data?.message || e.message
+                alert('Không tạo được thanh toán VNPay: ' + msg)
+                setConfirmLoading(false)
+            }
+            return
+        }
         try {
             const res = await orderApi.checkout(items, paymentMethod)
             // clear cart locally after a successful checkout
@@ -230,6 +246,16 @@ export default function CheckoutPage() {
                                         <input type="radio" name="payment" checked={paymentMethod === 'VIETQR'} onChange={() => setPaymentMethod('VIETQR')} />
                                         <span className="ml-1">Chuyển khoản ngân hàng (Quét mã QR)</span>
                                     </label>
+                                    <label className="mt-2 flex items-center gap-3">
+                                        <input type="radio" name="payment" checked={paymentMethod === 'VNPAY'} onChange={() => setPaymentMethod('VNPAY')} />
+                                        <span className="ml-1">VNPay (thẻ ATM, Visa/Master, QR VNPay)</span>
+                                    </label>
+                                    {paymentMethod === 'VNPAY' && (
+                                        <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+                                            <p className="font-semibold">Thanh toán qua cổng VNPay</p>
+                                            <p className="mt-1">Bạn sẽ được chuyển sang trang VNPay. Đơn hàng được tạo và xác nhận ngay khi thanh toán thành công.</p>
+                                        </div>
+                                    )}
                                     {paymentMethod === 'VIETQR' && (
                                         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                                             <p className="font-semibold">Chuyển khoản QR Ngân hàng (VietQR)</p>

@@ -10,7 +10,9 @@ import iuh.fit.se.services.VnPayService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,12 +33,21 @@ public class PaymentTransactionController {
     private final PastryRepository pastryRepository;
     private final ObjectMapper objectMapper;
 
+    /** Địa chỉ công khai của backend (vd https://xxx.ngrok.app). Để trống = tự lấy theo request. */
+    @Value("${vnpay.public-base-url:}")
+    private String publicBaseUrl;
+
+    // Chỉ cho phép quay về app của mình (tránh open redirect)
+    private static final java.util.List<String> ALLOWED_APP_SCHEMES = java.util.List.of("exp://", "exps://", "sweetbakerymobile://");
+
     @PostMapping("/create")
     public ResponseEntity<?> createTransaction(@RequestBody OrderRequest request, HttpServletRequest servletRequest) {
         try {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth == null)
-                return ResponseEntity.status(401).body("Unauthorized");
+            // Endpoint đang permitAll -> khách chưa đăng nhập sẽ là AnonymousAuthenticationToken (không phải null)
+            if (auth == null || !auth.isAuthenticated()
+                    || auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken)
+                return ResponseEntity.status(401).body(java.util.Map.of("error", "Vui lòng đăng nhập để thanh toán"));
             String username = auth.getName();
             // assume AccountCredentialRepository can find account by credential; we'll
             // store username as userId for now
@@ -65,13 +76,26 @@ public class PaymentTransactionController {
                         .body(java.util.Map.of("error", "Invalid order amount"));
             }
 
+            String appReturnUrl = request.getAppReturnUrl();
+            if (appReturnUrl != null && !appReturnUrl.isBlank()
+                    && ALLOWED_APP_SCHEMES.stream().noneMatch(appReturnUrl::startsWith)) {
+                return ResponseEntity.status(400).body(java.util.Map.of("error", "appReturnUrl không hợp lệ"));
+            }
+
+            // VNPay chuyển trình duyệt về địa chỉ này: web gọi qua localhost -> localhost,
+            // điện thoại gọi qua IP LAN -> IP LAN (localhost trên điện thoại là chính điện thoại)
+            String base = (publicBaseUrl != null && !publicBaseUrl.isBlank())
+                    ? publicBaseUrl.replaceAll("/+$", "")
+                    : ServletUriComponentsBuilder.fromContextPath(servletRequest).build().toUriString();
+            String returnUrl = base + "/payments/vnpay/return";
+
             String clientIp = extractClientIp(servletRequest);
-            String orderInfo = "Thanh toan txn " + txnRef;
+            String orderInfo = "Thanh toan don hang " + txnRef;
             String url;
             try {
                 // Attempt to create the VNPay URL first. If credentials are missing
                 // this will throw and we should not persist the transaction.
-                url = vnPayService.createPaymentUrl(txnRef, amount, clientIp, orderInfo);
+                url = vnPayService.createPaymentUrl(txnRef, amount, clientIp, orderInfo, returnUrl);
             } catch (IllegalStateException ise) {
                 log.error("VNPay configuration error: {}", ise.getMessage());
                 return ResponseEntity.status(500).body(java.util.Map.of("error", ise.getMessage()));
@@ -84,6 +108,7 @@ public class PaymentTransactionController {
             tx.setAmount((double) amount);
             tx.setStatus("PENDING");
             tx.setCreatedAt(LocalDateTime.now());
+            tx.setClientReturnUrl(appReturnUrl != null && !appReturnUrl.isBlank() ? appReturnUrl : null);
             txRepo.save(tx);
 
             log.info("Created VNPay txn {} url {}", txnRef, url);

@@ -9,8 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/chat")
-// Cho phép tất cả các nguồn gọi vào (để test cho dễ)
-@CrossOrigin(origins = "http://localhost:5173")
+// CORS đã cấu hình chung trong SecurityConfig
 
 public class ChatController {
 
@@ -19,14 +18,10 @@ public class ChatController {
 
     @PostMapping
     public ResponseEntity<ChatResponse> chat(@RequestBody ChatRequest request) {
-        // Kiểm tra đầu vào
-        if (request.getMessage() == null || request.getMessage().trim().isEmpty()) {
+        if (request == null || request.getMessage() == null || request.getMessage().trim().isEmpty()) {
             return ResponseEntity.badRequest().body(new ChatResponse("Vui lòng nhập nội dung tin nhắn."));
         }
-
-        // Gọi Service xử lý
-        ChatResponse response = chatService.generateResponse(request.getMessage());
-
-        return ResponseEntity.ok(response);
+        // Service luôn trả về câu trả lời thân thiện (kể cả khi AI lỗi), không ném exception ra ngoài
+        return ResponseEntity.ok(chatService.generateResponse(request));
     }
 }

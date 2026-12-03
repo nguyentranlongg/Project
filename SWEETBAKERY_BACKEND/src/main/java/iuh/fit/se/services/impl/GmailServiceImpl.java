@@ -20,6 +20,8 @@ import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.thymeleaf.TemplateEngine;
@@ -50,18 +52,47 @@ public class GmailServiceImpl implements GmailService {
     @Value("${spring.valid-time}")
     long OTP_VALID_TIME;
 
-    @NonFinal
-    @Value("${reris.value.otp-value}")
-    String OTP_VALUE;
-
     TemplateEngine templateEngine;
+
+    private static final String LOGIN_OTP_PREFIX = "otp:login:";
+
+    /** Lấy tài khoản đang đăng nhập (subject của JWT = credential). */
+    private AccountCredential currentAccount() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || auth.getName() == null) throw new AppException(HttpCode.UNAUTHENTICATED);
+        AccountCredential account = accountCredentialRepository.findByCredential(auth.getName());
+        if (account == null) throw new AppException(HttpCode.UNAUTHENTICATED);
+        return account;
+    }
+
+    /** Email nhận OTP: email của chính người đang đăng nhập; nếu chưa có thì dùng Gmail hệ thống. */
+    private String resolveRecipient(AccountCredential account) {
+        String email = account.getUser() != null ? account.getUser().getEmail() : null;
+        if ((email == null || email.isBlank()) && account.getCredential() != null
+                && account.getCredential().contains("@")) {
+            email = account.getCredential();
+        }
+        return (email == null || email.isBlank()) ? ADMIN_GMAIL : email.trim();
+    }
+
+    private static String maskEmail(String email) {
+        int at = email.indexOf('@');
+        if (at <= 1) return email;
+        String name = email.substring(0, at);
+        String visible = name.substring(0, Math.min(2, name.length()));
+        return visible + "*".repeat(Math.max(1, name.length() - visible.length())) + email.substring(at);
+    }
 
     @Override
     public OtpVerificationResponse sendOtpTOAdmin() {
+        AccountCredential account = currentAccount();
+        String recipient = resolveRecipient(account);
+
         SecureRandom random = new SecureRandom();
         String otp = String.format("%06d", random.nextInt(1_000_000));
 
-        redisService.setOtpAdmin(otp, OTP_VALID_TIME, TimeUnit.MINUTES);
+        // OTP gắn với từng tài khoản -> OTP của người này không dùng được cho người khác
+        redisService.setOtpCustomer(LOGIN_OTP_PREFIX + account.getCredential(), otp, OTP_VALID_TIME, TimeUnit.MINUTES);
 
         Context context = new Context();
         context.setVariable("otp", otp);
@@ -70,11 +101,10 @@ public class GmailServiceImpl implements GmailService {
         String htmlContent = templateEngine.process("email/admin-otp.html", context);
 
         MimeMessage mime = javaMailSender.createMimeMessage();
-        MimeMessageHelper helper = null;
         try {
-            helper = new MimeMessageHelper(mime, true);
-            helper.setFrom(ADMIN_GMAIL);
-            helper.setTo(ADMIN_GMAIL);
+            MimeMessageHelper helper = new MimeMessageHelper(mime, true);
+            helper.setFrom(ADMIN_GMAIL);   // Gmail hệ thống (tài khoản SMTP)
+            helper.setTo(recipient);       // Gmail của người đang đăng nhập
             helper.setSubject("OTP Verification");
             helper.setText(htmlContent, true);
         } catch (MessagingException e) {
@@ -82,9 +112,10 @@ public class GmailServiceImpl implements GmailService {
         }
         javaMailSender.send(mime);
 
+        // Không trả OTP về client, chỉ trả email đã che bớt
         return OtpVerificationResponse.builder()
-                .otp(otp)
                 .valid(true)
+                .sentTo(maskEmail(recipient))
                 .build();
     }
 
@@ -119,7 +150,6 @@ public class GmailServiceImpl implements GmailService {
         javaMailSender.send(mime);
 
         return ForgetPasswordOTPResponse.builder()
-                .otp(otp)
                 .valid(true)
                 .email(request.getEmail())
                 .build();
@@ -127,10 +157,26 @@ public class GmailServiceImpl implements GmailService {
 
     @Override
     public boolean verifyOtp(OtpVerificationRequest request) {
-        String savedOtp = redisService.getByKey(request.getOtp());
-        redisService.deleteByKey(request.getOtp());
+        if (request.getOtp() == null) return false;
+        String key = LOGIN_OTP_PREFIX + currentAccount().getCredential();
+        String attemptsKey = key + ":attempts";
+        String savedOtp = redisService.getByKey(key);
         if (savedOtp == null) return false;
-        return savedOtp.equals(OTP_VALUE);
+        if (!savedOtp.equals(request.getOtp().trim())) {
+            // Chống dò mã: sai quá 5 lần thì huỷ OTP, phải gửi lại mã mới
+            String a = redisService.getByKey(attemptsKey);
+            int attempts = (a == null ? 0 : Integer.parseInt(a)) + 1;
+            if (attempts >= 5) {
+                redisService.deleteByKey(key);
+                redisService.deleteByKey(attemptsKey);
+            } else {
+                redisService.setOtpCustomer(attemptsKey, String.valueOf(attempts), OTP_VALID_TIME, TimeUnit.MINUTES);
+            }
+            return false;
+        }
+        redisService.deleteByKey(key); // dùng 1 lần
+        redisService.deleteByKey(attemptsKey);
+        return true;
     }
 
     @Override

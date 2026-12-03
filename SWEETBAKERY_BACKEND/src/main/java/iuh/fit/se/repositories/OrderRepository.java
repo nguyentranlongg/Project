@@ -12,6 +12,11 @@ import java.util.List;
 public interface OrderRepository extends JpaRepository<Order, String> {
 	List<Order> findByCustomer_Id(String userId);
 
+	// Danh sách đơn sắp xếp mới nhất lên đầu
+	List<Order> findAllByOrderByNgayDatHangDesc();
+
+	List<Order> findByCustomer_IdOrderByNgayDatHangDesc(String userId);
+
 	@Query("SELECT COALESCE(SUM(o.tongTien), 0.0) FROM Order o WHERE o.paymentStatus = :status")
 	Double sumTongTienByPaymentStatus(PaymentStatus status);
 

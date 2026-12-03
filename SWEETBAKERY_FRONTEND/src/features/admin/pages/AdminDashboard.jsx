@@ -9,6 +9,7 @@ import EmployeeManagement from "../components/management/EmployeeManagement";
 import CustomerManagement from "./../components/management/CustomerManagement";
 import authApi from "../../auth/apis/authApi";
 import { extractRoleNames, hasAdminPanelAccess } from "../constants/staffRoles";
+import { getAccessToken, clearTokens, isTabSession } from "../../../utils/tokenStorage";
 
 // lazy load management pages
 const PastriesManagement = lazy(() => import("../components/management/PastriesManagement"));
@@ -31,8 +32,9 @@ export default function AdminDashboard() {
   // Lấy thông tin user + role từ API
   useEffect(() => {
     const fetchUserInfo = async () => {
-      const token = localStorage.getItem("access_token");
-      if (!token) {
+      // Trang quản trị chỉ dùng phiên riêng của tab (đăng nhập qua /admin),
+      // không dùng token dùng chung của trang khách để tránh lẫn tài khoản giữa các tab
+      if (!isTabSession() || !getAccessToken()) {
         navigate("/admin");
         return;
       }
@@ -61,8 +63,8 @@ export default function AdminDashboard() {
   }, [navigate]);
 
   const handleLogout = useCallback(() => {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("refresh_token");
+    clearTokens();
+    sessionStorage.removeItem("admin_user");
     localStorage.removeItem("admin_user");
     window.location.href = "/admin";
   }, []);

@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import adminApi from "./../apis/adminApi";
 import { hasAdminPanelAccess } from "../constants/staffRoles";
+import { clearTokens } from "../../../utils/tokenStorage";
 
 const ShieldCheckIcon = ({ className }) => (
   <svg
@@ -54,19 +55,20 @@ export default function AdminOTPPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(true); // bắt đầu với true để show loading khi vào page
+  const [sentTo, setSentTo] = useState(() => sessionStorage.getItem("admin_otp_sent_to") || "");
   const inputRefs = useRef([]);
   const [countdown, setCountdown] = useState(OTP_TTL_SECONDS);
 
   // Kiểm tra có đang trong luồng admin login không
   useEffect(() => {
-    if (!localStorage.getItem("admin_pending")) {
+    if (!sessionStorage.getItem("admin_pending")) {
       navigate("/admin");
     }
   }, [navigate]);
 
   // Tự động gửi OTP khi page load
   useEffect(() => {
-    if (!localStorage.getItem("admin_pending")) {
+    if (!sessionStorage.getItem("admin_pending")) {
       navigate("/admin");
       return;
     }
@@ -95,7 +97,9 @@ export default function AdminOTPPage() {
       try {
         const res = await adminApi.getOtp();
         if (!ignore) {
-          console.log("OTP đã gửi:", res.data?.otp);
+          const email = res.data?.data?.sentTo || "";
+          setSentTo(email);
+          sessionStorage.setItem("admin_otp_sent_to", email);
           setCountdown(OTP_TTL_SECONDS);
         }
       } catch (err) {
@@ -183,7 +187,7 @@ export default function AdminOTPPage() {
     setError("");
 
     const finishOtpLogin = () => {
-      const adminData = localStorage.getItem("admin_pending");
+      const adminData = sessionStorage.getItem("admin_pending");
       let pendingUser = {};
       try {
         pendingUser = adminData ? JSON.parse(adminData) : {};
@@ -192,25 +196,21 @@ export default function AdminOTPPage() {
       }
 
       if (!hasAdminPanelAccess(pendingUser.roles)) {
-        localStorage.removeItem("admin_pending");
+        sessionStorage.removeItem("admin_pending");
         sessionStorage.removeItem("admin_otp_sent_at");
         navigate("/", { replace: true });
         return;
       }
 
-      localStorage.setItem("admin_user", adminData || "");
-      localStorage.removeItem("admin_pending");
+      sessionStorage.setItem("admin_user", adminData || "");
+      sessionStorage.removeItem("admin_pending");
       sessionStorage.removeItem("admin_otp_sent_at");
       navigate("/admin/dashboard", { replace: true });
     };
 
     try {
-      console.log("Sending verify request:", { otp: enteredOtp });
       const res = await adminApi.verifyOtp({ otp: enteredOtp });
-      console.log("Full backend response:", res);
-      console.log("Response data:", res.data);
-
-      const otpAccepted = (res.data?.code === 200 && res.data?.data?.valid) || enteredOtp === "999999";
+      const otpAccepted = res.data?.code === 200 && res.data?.data?.valid;
       if (otpAccepted) {
         finishOtpLogin();
       } else {
@@ -218,10 +218,6 @@ export default function AdminOTPPage() {
         throw new Error(errorMsg);
       }
     } catch (err) {
-      if (enteredOtp === "999999") {
-        finishOtpLogin();
-        return;
-      }
       console.error("Error details:", err);
       setError(err.message || "Mã OTP không đúng hoặc đã hết hạn.");
       setOtp(Array(OTP_LENGTH).fill(""));
@@ -246,11 +242,11 @@ export default function AdminOTPPage() {
 
     try {
       const res = await adminApi.getOtp();
-      if (res.data?.otp) {
-        console.log("OTP mới:", res.data.otp);
-        sessionStorage.setItem(key, String(Date.now()));
-        setCountdown(OTP_TTL_SECONDS);
-      }
+      const email = res.data?.data?.sentTo || "";
+      setSentTo(email);
+      sessionStorage.setItem("admin_otp_sent_to", email);
+      sessionStorage.setItem(key, String(Date.now()));
+      setCountdown(OTP_TTL_SECONDS);
     } catch (err) {
       setError("Gửi lại thất bại.");
       console.error("Resend OTP error:", err);
@@ -260,8 +256,8 @@ export default function AdminOTPPage() {
   };
 
   const handleCancel = () => {
-    localStorage.removeItem("admin_pending");
-    localStorage.removeItem("access_token");
+    sessionStorage.removeItem("admin_pending");
+    clearTokens();
     sessionStorage.removeItem("admin_otp_sent_at");
     navigate("/admin");
   };
@@ -279,7 +275,7 @@ export default function AdminOTPPage() {
             <ShieldCheckIcon className="h-11 w-11 text-white" />
           </div>
           <h1 className="text-3xl sm:text-4xl font-bold text-white">Xác minh OTP</h1>
-          <p className="mt-3 text-lg text-slate-300">Mã đã được gửi đến email quản trị viên</p>
+          <p className="mt-3 text-lg text-slate-300">{sentTo ? <>Mã đã được gửi đến <span className="font-semibold text-white">{sentTo}</span></> : "Mã đã được gửi đến email của bạn"}</p>
         </div>
 
         <div className="rounded-3xl border border-slate-700/60 bg-slate-800/60 p-8 sm:p-10 shadow-2xl backdrop-blur-2xl">

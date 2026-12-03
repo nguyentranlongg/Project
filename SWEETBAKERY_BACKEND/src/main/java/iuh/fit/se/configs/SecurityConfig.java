@@ -70,6 +70,8 @@ public class SecurityConfig {
             // Cho phép VNPay redirect về mà không cần JWT
             "/payments/vnpay/return",
             "/payments/vnpay/ipn",
+            // Trang thanh toán giả lập (chỉ hoạt động khi VNPAY_DEMO_MODE=true)
+            "/payments/vnpay/demo",
     };
 
     private final String[] SALES_GET_ENDPOINT = {
@@ -115,7 +117,7 @@ public class SecurityConfig {
         // CORS
         httpSecurity.cors(cors -> cors.configurationSource(request -> {
             var corConfig = new CorsConfiguration();
-            corConfig.addAllowedOrigin("http://localhost:5173");
+            corConfig.addAllowedOriginPattern("http://localhost:[*]");
             corConfig.addAllowedHeader("*");
             corConfig.addAllowedMethod("*");
             corConfig.setAllowCredentials(true);
@@ -125,6 +127,9 @@ public class SecurityConfig {
         httpSecurity.authorizeHttpRequests(request -> {
             request.requestMatchers(HttpMethod.POST, POST_PUBLIC_ENDPOINT).permitAll()
                     .requestMatchers(HttpMethod.GET, GET_PUBLIC_ENDPOINT).permitAll()
+                    // Người dùng tự cập nhật địa chỉ của chính mình (service lấy user từ token).
+                    // Phải đứng trước ADMIN_ENDPOINT vì "/user-management/api/v1/users/**" chỉ cho ADMIN.
+                    .requestMatchers(HttpMethod.PUT, "/user-management/api/v1/users/infor").authenticated()
                     .requestMatchers(HttpMethod.GET, DASHBOARD_GET_ENDPOINT)
                     .hasAnyRole(
                             UserRole.SALES.name(),

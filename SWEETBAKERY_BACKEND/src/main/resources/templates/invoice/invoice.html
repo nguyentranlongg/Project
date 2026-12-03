@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org" lang="vi">
+<head>
+    <meta charset="UTF-8"/>
+    <title th:text="'Hoá đơn ' + ${invoiceNo}">Hoá đơn</title>
+    <style>
+        @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Be Vietnam Pro', sans-serif; font-size: 10.5pt; color: #2b2118; margin: 0; }
+        .muted { color: #7a6a5c; }
+        .header { width: 100%; border-bottom: 2px solid #b5651d; padding-bottom: 10px; margin-bottom: 16px; }
+        .header td { vertical-align: top; }
+        .brand { font-size: 20pt; font-weight: bold; color: #b5651d; }
+        .title { font-size: 16pt; font-weight: bold; text-align: right; letter-spacing: 1px; }
+        .meta { text-align: right; line-height: 1.6; }
+        .info { width: 100%; margin-bottom: 16px; }
+        .info td { vertical-align: top; width: 50%; line-height: 1.6; }
+        .label { font-weight: bold; text-transform: uppercase; font-size: 8.5pt; color: #7a6a5c; letter-spacing: .5px; }
+        table.items { width: 100%; border-collapse: collapse; }
+        table.items th { background: #f5ebe0; text-align: left; padding: 7px 8px; font-size: 9pt; border-bottom: 1px solid #d9c6b3; }
+        table.items td { padding: 7px 8px; border-bottom: 1px solid #eee3d8; }
+        .num, table.items th.num { text-align: right; white-space: nowrap; }
+        .center, table.items th.center { text-align: center; }
+        table.totals { width: 55%; margin-left: 45%; margin-top: 12px; border-collapse: collapse; }
+        table.totals td { padding: 5px 8px; }
+        table.totals tr.grand td { border-top: 2px solid #b5651d; font-size: 13pt; font-weight: bold; color: #b5651d; padding-top: 8px; }
+        .paid { display: inline-block; border: 2px solid #2e7d32; color: #2e7d32; font-weight: bold; padding: 3px 10px; border-radius: 4px; font-size: 9.5pt; }
+        .footer { margin-top: 36px; text-align: center; font-size: 9pt; }
+    </style>
+</head>
+<body>
+
+<table class="header">
+    <tr>
+        <td>
+            <div class="brand" th:text="${storeName}">Sweet Bakery</div>
+            <div class="muted" th:if="${storeAddress}" th:text="${storeAddress}">Địa chỉ</div>
+            <div class="muted" th:if="${storeContact}" th:text="${storeContact}">Liên hệ</div>
+        </td>
+        <td>
+            <div class="title">HOÁ ĐƠN BÁN HÀNG</div>
+            <div class="meta">
+                <div>Số: <b th:text="${invoiceNo}">HD-001</b></div>
+                <div>Ngày đặt: <span th:text="${orderDate}">01/01/2026 10:00</span></div>
+                <div>Ngày xuất: <span th:text="${issuedAt}">01/01/2026 10:05</span></div>
+            </div>
+        </td>
+    </tr>
+</table>
+
+<table class="info">
+    <tr>
+        <td>
+            <div class="label">Khách hàng</div>
+            <div><b th:text="${customerName}">Nguyễn Văn A</b></div>
+            <div th:if="${customerPhone}">SĐT: <span th:text="${customerPhone}">0900000000</span></div>
+            <div th:if="${customerEmail}">Email: <span th:text="${customerEmail}">a@gmail.com</span></div>
+            <div th:if="${customerAddress}">Địa chỉ: <span th:text="${customerAddress}">HCM</span></div>
+        </td>
+        <td>
+            <div class="label">Thanh toán</div>
+            <div>Phương thức: <b th:text="${paymentMethod}">Tiền mặt</b></div>
+            <div th:if="${staffName}">Nhân viên xử lý: <span th:text="${staffName}">B</span></div>
+            <div style="margin-top: 6px;"><span class="paid">ĐÃ THANH TOÁN</span></div>
+        </td>
+    </tr>
+</table>
+
+<table class="items">
+    <thead>
+    <tr>
+        <th class="center" style="width: 8%;">STT</th>
+        <th>Sản phẩm</th>
+        <th class="center" style="width: 10%;">SL</th>
+        <th class="num" style="width: 20%;">Đơn giá</th>
+        <th class="num" style="width: 22%;">Thành tiền</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="item, st : ${items}">
+        <td class="center" th:text="${st.count}">1</td>
+        <td th:text="${item.name}">Bánh</td>
+        <td class="center" th:text="${item.quantity}">1</td>
+        <td class="num" th:text="${item.unitPrice}">10.000 ₫</td>
+        <td class="num" th:text="${item.lineTotal}">10.000 ₫</td>
+    </tr>
+    </tbody>
+</table>
+
+<table class="totals">
+    <tr>
+        <td>Tạm tính</td>
+        <td class="num" th:text="${subtotal}">10.000 ₫</td>
+    </tr>
+    <tr th:if="${adjustment}">
+        <td th:text="${adjustmentLabel}">Điều chỉnh</td>
+        <td class="num" th:text="${adjustment}">0 ₫</td>
+    </tr>
+    <tr class="grand">
+        <td>TỔNG CỘNG</td>
+        <td class="num" th:text="${total}">10.000 ₫</td>
+    </tr>
+</table>
+
+<div class="footer muted">
+    <div>Cảm ơn quý khách đã mua hàng tại <span th:text="${storeName}">Sweet Bakery</span>!</div>
+    <div>Hoá đơn được tạo tự động từ hệ thống.</div>
+</div>
+
+</body>
+</html>

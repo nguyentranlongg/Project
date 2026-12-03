@@ -51,7 +51,7 @@ public class OrderAdminServiceImpl implements OrderAdminService {
 
     @Override
     public List<OrderResponse> getAllOrders() {
-        List<Order> orders = orderRepository.findAll();
+        List<Order> orders = orderRepository.findAllByOrderByNgayDatHangDesc();
         List<OrderResponse> out = new ArrayList<>();
         for (Order o : orders) {
             out.add(mapToOrderResponse(o));
@@ -87,6 +87,17 @@ public class OrderAdminServiceImpl implements OrderAdminService {
 
         if (!allowed) {
             throw new AppException(HttpCode.BAD_REQUEST);
+        }
+
+        // Đơn đã thanh toán online (VNPay thành công -> trạng thái PAID) thì ghi nhận luôn payment_status
+        if (current == TrangThaiDH.PAID) {
+            order.setPaymentStatus(PaymentStatus.PAID);
+        }
+        // Đơn chuyển khoản (VietQR) phải xác nhận đã nhận tiền ("Xác nhận QR") trước khi xác nhận đơn
+        if (current == TrangThaiDH.PENDING && target == TrangThaiDH.CONFIRMED
+                && PaymentMethod.isVietQr(order.getPaymentMethod())
+                && order.getPaymentStatus() != PaymentStatus.PAID) {
+            throw new AppException(HttpCode.QR_PAYMENT_NOT_CONFIRMED);
         }
 
         order.setTrangThai(target);
@@ -164,9 +175,16 @@ public class OrderAdminServiceImpl implements OrderAdminService {
     public OrderResponse confirmQrPayment(String orderId) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new AppException(HttpCode.NOT_FOUND));
+        TrangThaiDH current = order.getTrangThai();
+        if (current == TrangThaiDH.CANCELLED || current == TrangThaiDH.REFUND_PENDING) {
+            throw new AppException(HttpCode.ORDER_CANNOT_CONFIRM_PAYMENT);
+        }
         order.setPaymentStatus(PaymentStatus.PAID);
         order.setProcessedByEmployee(currentUser());
-        order.setTrangThai(TrangThaiDH.PAID);
+        // Chỉ chuyển sang PAID khi đơn còn chờ; đơn đã CONFIRMED/COMPLETED thì giữ nguyên, không lùi trạng thái
+        if (current == null || current == TrangThaiDH.PENDING) {
+            order.setTrangThai(TrangThaiDH.PAID);
+        }
         if (order.getPaymentMethod() == null || order.getPaymentMethod().isBlank()) {
             order.setPaymentMethod(PaymentMethod.VIETQR.name());
         }
