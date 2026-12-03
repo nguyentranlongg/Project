@@ -112,12 +112,19 @@ public class SecurityConfig {
             "/admin/api/v1/orders/**"
     };
 
+    @org.springframework.beans.factory.annotation.Value("${app.cors.origins:}")
+    String corsOrigins;
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
         // CORS
         httpSecurity.cors(cors -> cors.configurationSource(request -> {
             var corConfig = new CorsConfiguration();
             corConfig.addAllowedOriginPattern("http://localhost:[*]");
+            // Domain khi deploy (vd: https://sweetbakery.vercel.app), phân tách bằng dấu phẩy.
+            for (String origin : corsOrigins.split(",")) {
+                if (!origin.isBlank()) corConfig.addAllowedOriginPattern(origin.trim());
+            }
             corConfig.addAllowedHeader("*");
             corConfig.addAllowedMethod("*");
             corConfig.setAllowCredentials(true);

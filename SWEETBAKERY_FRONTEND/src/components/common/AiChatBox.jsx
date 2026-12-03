@@ -1,6 +1,7 @@
 // src/components/common/AiChatBox.jsx
 import { useState, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { API_BASE_URL } from "../../utils/apiBase";
 
 // --- ICONS ---
 const RobotIcon = ({ className }) => (
@@ -21,7 +22,7 @@ const XMarkIcon = ({ className }) => (
   </svg>
 );
 
-const API_URL = "http://localhost:8082/api/chat";
+const API_URL = `${API_BASE_URL}/api/chat`;
 const STORAGE_KEY = "ai_chat_messages";
 const MAX_LENGTH = 500;
 const HISTORY_LIMIT = 10;
