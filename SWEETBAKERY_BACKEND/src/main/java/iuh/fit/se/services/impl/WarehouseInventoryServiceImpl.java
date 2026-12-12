@@ -4,6 +4,7 @@ import iuh.fit.se.dtos.response.PastryCreationResponse;
 import iuh.fit.se.dtos.response.WarehouseNotificationResponse;
 import iuh.fit.se.entities.Pastry;
 import iuh.fit.se.entities.PastryBatch;
+import iuh.fit.se.entities.StockAdjustment;
 import iuh.fit.se.entities.WarehouseNotification;
 import iuh.fit.se.entities.enums.HttpCode;
 import iuh.fit.se.entities.enums.PastryStatus;
@@ -11,6 +12,7 @@ import iuh.fit.se.entities.enums.WarehouseAlertType;
 import iuh.fit.se.exceptions.AppException;
 import iuh.fit.se.repositories.PastryBatchRepository;
 import iuh.fit.se.repositories.PastryRepository;
+import iuh.fit.se.repositories.StockAdjustmentRepository;
 import iuh.fit.se.repositories.WarehouseNotificationRepository;
 import iuh.fit.se.services.WarehouseInventoryService;
 import lombok.AccessLevel;
@@ -32,6 +34,10 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
     PastryRepository pastryRepository;
     PastryBatchRepository pastryBatchRepository;
     WarehouseNotificationRepository warehouseNotificationRepository;
+    StockAdjustmentRepository stockAdjustmentRepository;
+
+    /** Lý do bắt đầu bằng tiền tố này được báo cáo kho xếp vào cột "Hủy" (hao hụt). */
+    public static final String DISPOSAL_PREFIX = "[HỦY]";
 
     @Override
     @Transactional
@@ -90,8 +96,10 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
             int removed = batch.getQuantityRemaining();
             batch.setQuantityRemaining(0);
             pastryBatchRepository.save(batch);
-            int newStock = Math.max(0, pastry.getStockQuantity() - removed);
+            int oldStock = pastry.getStockQuantity();
+            int newStock = Math.max(0, oldStock - removed);
             pastry.setStockQuantity(newStock);
+            recordWriteOff(pastry, oldStock, newStock, "Hủy tự động: lô hết hạn " + batch.getExpiryDate());
             if (newStock <= 0 && pastry.getStatus() != PastryStatus.DISCONTINUED) {
                 pastry.setStatus(PastryStatus.OUT_OF_STOCK);
             }
@@ -174,12 +182,28 @@ public class WarehouseInventoryServiceImpl implements WarehouseInventoryService 
             }
         }
         if (removed > 0) {
-            pastry.setStockQuantity(Math.max(0, pastry.getStockQuantity() - removed));
+            int oldStock = pastry.getStockQuantity();
+            pastry.setStockQuantity(Math.max(0, oldStock - removed));
+            recordWriteOff(pastry, oldStock, pastry.getStockQuantity(), "Hủy tự động: lô hết hạn khi bán");
             if (pastry.getStockQuantity() <= 0 && pastry.getStatus() != PastryStatus.DISCONTINUED) {
                 pastry.setStatus(PastryStatus.OUT_OF_STOCK);
             }
             pastryRepository.save(pastry);
         }
+    }
+
+    /** Ghi nhận phần hàng bị hủy (hết hạn) để báo cáo xuất – nhập – tồn và hao hụt có số liệu. */
+    private void recordWriteOff(Pastry pastry, int oldStock, int newStock, String reason) {
+        if (oldStock == newStock) {
+            return;
+        }
+        StockAdjustment adjustment = new StockAdjustment();
+        adjustment.setProduct(pastry);
+        adjustment.setOldQuantity(oldStock);
+        adjustment.setNewQuantity(newStock);
+        adjustment.setReason(DISPOSAL_PREFIX + " " + reason);
+        adjustment.setAdjustedAt(LocalDateTime.now());
+        stockAdjustmentRepository.save(adjustment);
     }
 
     private void deductBatches(Pastry pastry, int quantity) {

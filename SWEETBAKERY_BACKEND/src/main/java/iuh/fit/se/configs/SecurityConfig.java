@@ -184,6 +184,20 @@ public class SecurityConfig {
                     .hasAnyRole(UserRole.ACCOUNTANT.name(), UserRole.ADMIN.name())
                     .requestMatchers("/admin/api/v1/employee-performance", "/admin/api/v1/employee-performance/**")
                     .hasRole(UserRole.ADMIN.name())
+                    // Kho thông minh: dự báo, cận hạn, xuất-nhập-tồn (kế toán chỉ cần xem báo cáo)
+                    .requestMatchers(HttpMethod.GET, "/admin/api/v1/smart-warehouse/stock-report", "/admin/api/v1/smart-warehouse/stock-card/**")
+                    .hasAnyRole(
+                            UserRole.INVENTORY_MANAGER.name(),
+                            UserRole.IMPORT_STAFF.name(),
+                            UserRole.ACCOUNTANT.name(),
+                            UserRole.ADMIN.name()
+                    )
+                    .requestMatchers("/admin/api/v1/smart-warehouse/**")
+                    .hasAnyRole(
+                            UserRole.INVENTORY_MANAGER.name(),
+                            UserRole.IMPORT_STAFF.name(),
+                            UserRole.ADMIN.name()
+                    )
                     .requestMatchers("/admin/api/v1/warehouse-notifications", "/admin/api/v1/warehouse-notifications/**")
                     .hasAnyRole(
                             UserRole.INVENTORY_MANAGER.name(),

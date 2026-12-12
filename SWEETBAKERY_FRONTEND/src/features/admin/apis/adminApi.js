@@ -68,6 +68,17 @@ const adminApi = {
 
   //stat
   getAllUsers: () => axiosClient.get("/user-management/api/v1/users"),
+
+  // Kho thông minh
+  getDemandForecast: (days = 14) => axiosClient.get("/admin/api/v1/smart-warehouse/forecast", { params: { days } }),
+  requestProductionQty: (pastryId, quantity) =>
+    axiosClient.post(`/admin/api/v1/smart-warehouse/forecast/${pastryId}/request-production`, { quantity }),
+  getNearExpiry: (hours = 24) => axiosClient.get("/admin/api/v1/smart-warehouse/near-expiry", { params: { hours } }),
+  disposeBatch: (batchId, reason) =>
+    axiosClient.post(`/admin/api/v1/smart-warehouse/batches/${batchId}/dispose`, { reason }),
+  getStockReport: (from, to) => axiosClient.get("/admin/api/v1/smart-warehouse/stock-report", { params: { from, to } }),
+  getStockCard: (pastryId, from, to) =>
+    axiosClient.get(`/admin/api/v1/smart-warehouse/stock-card/${pastryId}`, { params: { from, to } }),
 };
 
 export default adminApi;

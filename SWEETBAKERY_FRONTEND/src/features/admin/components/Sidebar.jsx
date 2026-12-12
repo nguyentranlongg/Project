@@ -28,6 +28,7 @@ const MENU_ITEMS = [
       { id: "orders", label: "Quản lý đơn hàng", icon: OrderIcon, adminOnly: false },
       { id: "inventory", label: "Nhập bánh ra lò (Sản xuất nội bộ)", icon: CategoryIcon, adminOnly: true, importStaff: true },
       { id: "stock", label: "Quản lý tồn kho", icon: ChartIcon, adminOnly: true, inventoryManager: true },
+      { id: "smart", label: "Kho thông minh (Dự báo & XNT)", icon: ChartIcon, adminOnly: true, inventoryManager: true, importStaff: true },
       { id: "accounting", label: "Kế toán & Doanh thu", icon: ChartIcon, adminOnly: true, accountant: true },
       { id: "performance", label: "Đánh giá hiệu suất", icon: ChartIcon, adminOnly: true },
     ],
@@ -59,6 +60,7 @@ export default function Sidebar({
     const warehouseIds = [];
     if (isImportStaff) warehouseIds.push("inventory");
     if (isInventoryManager) warehouseIds.push("stock");
+    if (isImportStaff || isInventoryManager) warehouseIds.push("smart");
     if (isAccountant) warehouseIds.push("accounting");
     if (warehouseIds.length > 0) {
       const ids = new Set(warehouseIds);

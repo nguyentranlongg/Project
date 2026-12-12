@@ -18,6 +18,7 @@ const UsersManagement = lazy(() => import("../components/management/UsersManagem
 const OrdersManagement = lazy(() => import("../components/management/OrdersManagement"));
 const InventoryReceiptsManagement = lazy(() => import("../components/management/InventoryReceiptsManagement"));
 const StockManagement = lazy(() => import("../components/management/StockManagement"));
+const SmartWarehouse = lazy(() => import("../components/management/SmartWarehouse"));
 const AccountingDashboard = lazy(() => import("../components/management/AccountingDashboard"));
 const EmployeePerformanceView = lazy(() => import("../components/management/EmployeePerformanceView"));
 
@@ -95,6 +96,12 @@ export default function AdminDashboard() {
           return (
             <Suspense fallback={<div className="text-center py-10">Loading stock...</div>}>
               <StockManagement />
+            </Suspense>
+          );
+        case "smart":
+          return (
+            <Suspense fallback={<div className="text-center py-10">Loading...</div>}>
+              <SmartWarehouse />
             </Suspense>
           );
         case "accounting":
@@ -192,6 +199,13 @@ export default function AdminDashboard() {
         return (
           <Suspense fallback={<div className="text-center py-10">Loading stock...</div>}>
             <StockManagement />
+          </Suspense>
+        );
+
+      case "smart":
+        return (
+          <Suspense fallback={<div className="text-center py-10">Loading...</div>}>
+            <SmartWarehouse />
           </Suspense>
         );
 

@@ -80,7 +80,8 @@ const EyeSlashIcon = ({ className }) => (
 );
 
 export default function LoginForm() {
-  const REDIRECT_URI = "http://localhost:5173";
+  // Google quay về đúng trang đang chạy (localhost khi dev, domain Vercel khi deploy)
+  const REDIRECT_URI = window.location.origin;
 
   const [identifier, setUsername] = useState("");
   const [password, setPassword] = useState("");
