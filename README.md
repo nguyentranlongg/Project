@@ -30,6 +30,22 @@ brew services start mariadb
 brew services start redis
 ```
 
+Trên Windows (PowerShell):
+
+```powershell
+winget install EclipseAdoptium.Temurin.21.JDK
+winget install Oracle.MySQL
+winget install OpenJS.NodeJS.LTS
+winget install Git.Git
+```
+
+- Cài xong, **đóng và mở lại PowerShell** để nhận các lệnh mới.
+- **MySQL:** có thể dùng XAMPP hoặc Laragon thay cho bản cài riêng.
+- **Redis** không có bản chính thức cho Windows. Chọn một trong các cách:
+  - Có Docker Desktop: `docker run -d --name redis -p 6379:6379 redis`
+  - Cài [Memurai](https://www.memurai.com/) (bản tương thích Redis cho Windows)
+  - Dùng WSL: `wsl --install`, rồi trong Ubuntu chạy `sudo apt install redis-server && sudo service redis-server start`
+
 ## 2. Lấy code
 
 ```bash
@@ -44,6 +60,8 @@ git checkout main
 sudo mysql -u root
 ```
 
+Trên Windows: `& $mysql -u root -p`. Biến `$mysql` được giải thích trong phần [Windows](#windows-powershell) bên dưới. Với XAMPP thì root không có mật khẩu: dùng `-u root` và bỏ `-p`.
+
 ```sql
 CREATE USER 'bakery'@'localhost' IDENTIFIED BY 'bakery123';
 GRANT ALL PRIVILEGES ON bakery_data.* TO 'bakery'@'localhost';
@@ -57,6 +75,32 @@ File `data.sql` của backend chỉ nạp vai trò và quyền. Toàn bộ dữ 
 ```bash
 mysql -u bakery -pbakery123 -e "CREATE DATABASE IF NOT EXISTS bakery_data CHARACTER SET utf8mb4"
 mysql -u bakery -pbakery123 bakery_data < SWEETBAKERY_BACKEND/sql/bakery_data_full.sql
+```
+
+#### Windows (PowerShell)
+
+Trên Windows, lệnh `mysql` thường **không có trong PATH**, và PowerShell không hỗ trợ dấu `<` để nhập file. Vì vậy phải chỉ đường dẫn đầy đủ tới `mysql.exe` và dùng `source`:
+
+```powershell
+# Sửa đường dẫn cho đúng với máy bạn
+$mysql = "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"
+
+& $mysql -u bakery -pbakery123 -e "CREATE DATABASE IF NOT EXISTS bakery_data CHARACTER SET utf8mb4"
+& $mysql -u bakery -pbakery123 --default-character-set=utf8mb4 bakery_data -e "source SWEETBAKERY_BACKEND/sql/bakery_data_full.sql"
+```
+
+Đường dẫn `mysql.exe` thường gặp:
+
+| Cài bằng | Đường dẫn |
+|---|---|
+| MySQL Installer | `C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe` (số phiên bản có thể khác) |
+| XAMPP | `C:\xampp\mysql\bin\mysql.exe` |
+| Laragon | `C:\laragon\bin\mysql\mysql-<phiên bản>\bin\mysql.exe` |
+
+Không biết nằm ở đâu thì tìm bằng:
+
+```powershell
+Get-ChildItem C:\ -Recurse -Filter mysql.exe -ErrorAction SilentlyContinue | Select-Object FullName
 ```
 
 > File này xoá và tạo lại các bảng, nên chỉ chạy khi muốn đưa database về đúng dữ liệu mẫu.
@@ -110,6 +154,13 @@ cd SWEETBAKERY_BACKEND
 ./mvnw spring-boot:run
 ```
 
+Trên Windows (PowerShell):
+
+```powershell
+cd SWEETBAKERY_BACKEND
+.\mvnw.cmd spring-boot:run
+```
+
 Thấy dòng `Started SweetbakeryBackendApplication` là backend đã chạy ở http://localhost:8082.
 
 ### Web
@@ -136,7 +187,10 @@ Mở app **Expo Go** trên điện thoại rồi quét mã QR. Điện thoại v
 
 | Lỗi | Cách xử lý |
 |---|---|
-| `Port 8082 was already in use` | `lsof -ti:8082 \| xargs kill` rồi chạy lại |
+| `Port 8082 was already in use` | macOS: `lsof -ti:8082 \| xargs kill`. Windows: `netstat -ano \| findstr :8082` để lấy số PID, rồi `taskkill /PID <PID> /F` |
+| Windows: `mysql is not recognized` | Dùng đường dẫn đầy đủ tới `mysql.exe`, xem mục [Windows](#windows-powershell) |
+| Windows: `JAVA_HOME not found` khi chạy `mvnw.cmd` | Cài JDK 21 rồi mở lại PowerShell, hoặc đặt biến môi trường `JAVA_HOME` trỏ tới thư mục JDK |
+| Windows: `npm ... running scripts is disabled` | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 | `Access denied for user` (MySQL) | Kiểm tra lại bước 3 và `DB_USERNAME`/`DB_PASSWORD` trong `.env` |
 | Không gửi hoặc không xác thực được OTP | Redis chưa chạy: `brew services start redis` |
 | Mobile không gọi được API | Kiểm tra điện thoại và máy tính có cùng Wi-Fi không, và backend đã chạy chưa |
