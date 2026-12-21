@@ -11,7 +11,8 @@ import lombok.experimental.FieldDefaults;
 public class CartItemResponse {
     String pastryId;
     String name;
-    Double price;
+    Double price;          // giá bán thực tế (đã giảm nếu có)
+    Double originalPrice;  // giá gốc
     Integer qty;
     String imageUrl;
     String size;

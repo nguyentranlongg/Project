@@ -120,6 +120,8 @@ public class PaymentController {
             result = "success";
         } else {
             if (!"PAID".equalsIgnoreCase(tx.getStatus())) {
+                // Thanh toán thất bại / khách hủy -> nhả hàng đã giữ chỗ về đúng lô
+                orderService.releaseTransaction(txnRef, "thanh toán VNPay không thành công");
                 tx.setStatus("FAILED");
                 txRepo.save(tx);
             }

@@ -355,7 +355,7 @@ export default function Header() {
                               {p.name}
                             </p>
                             <p className="text-xs font-medium text-amber-700">
-                              {formatPrice(p.price)}
+                              {formatPrice(p.salePrice ?? p.price)}
                             </p>
                           </div>
                         </button>

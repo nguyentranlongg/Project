@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @NoArgsConstructor
@@ -53,4 +54,35 @@ public class Pastry {
 
     @OneToMany(mappedBy = "pastry")
     private List<OrderDetail> orderDetails;
+
+    /** Giảm giá cho lô cận hạn (%). Chỉ có hiệu lực trước discountUntil. */
+    @Column(name = "discount_percent")
+    private Integer discountPercent;
+
+    /** Hết hiệu lực giảm giá = hạn sử dụng của lô được giảm. */
+    @Column(name = "discount_until")
+    private LocalDateTime discountUntil;
+
+    /** Lô đang được giảm giá; bán hết / hủy / hết hạn lô này thì tự tắt giảm giá. */
+    @Column(name = "discount_batch_id")
+    private String discountBatchId;
+
+    public boolean isDiscountActive() {
+        return discountPercent != null && discountPercent > 0
+                && discountUntil != null && discountUntil.isAfter(LocalDateTime.now());
+    }
+
+    /** Giá bán thực tế: giá gốc, hoặc giá đã giảm (làm tròn 500đ) nếu đang giảm giá lô cận hạn. */
+    public Double getSalePrice() {
+        if (price == null || !isDiscountActive()) {
+            return price;
+        }
+        return Math.round(price * (100 - discountPercent) / 100.0 / 500.0) * 500.0;
+    }
+
+    public void clearDiscount() {
+        discountPercent = null;
+        discountUntil = null;
+        discountBatchId = null;
+    }
 }

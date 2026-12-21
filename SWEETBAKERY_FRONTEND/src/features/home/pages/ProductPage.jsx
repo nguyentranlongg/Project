@@ -104,7 +104,9 @@ const toggleFavorite = () => {
     window.scrollTo(0, 0);
   }, [id]);
 
-  const priceText = useMemo(() => formatPrice(pastry?.price), [pastry]);
+  const unitPrice = pastry?.salePrice ?? pastry?.price;
+  const discounted = pastry?.salePrice != null && pastry?.price != null && pastry.salePrice < pastry.price;
+  const priceText = useMemo(() => formatPrice(unitPrice), [unitPrice]);
   const images = pastry?.images?.length ? pastry.images : (pastry ? [pastry.imageUrl || pastry.image || "/placeholder.png"] : []);
 
   const changeQuantity = (delta) => {
@@ -119,7 +121,7 @@ const toggleFavorite = () => {
       const item = {
         id: pastry.id,
         name: pastry.name || pastry.title,
-        price: Number(pastry.price || 0),
+        price: Number(unitPrice || 0),
         qty: quantity,
         size: "",
         image: pastry.imageUrl || pastry.image || "/placeholder.png",
@@ -227,7 +229,20 @@ const toggleFavorite = () => {
           <div className="flex flex-col">
             <h1 className="text-3xl font-bold font-serif text-amber-900 md:text-4xl">{pastry.name}</h1>
 
-            <div className="mt-4 text-3xl font-bold text-amber-700">{priceText}</div>
+            <div className="mt-4 flex items-baseline gap-3">
+              <span className="text-3xl font-bold text-amber-700">{priceText}</span>
+              {discounted && (
+                <>
+                  <span className="text-lg text-stone-400 line-through">{formatPrice(pastry.price)}</span>
+                  <span className="rounded bg-red-100 px-2 py-0.5 text-sm font-semibold text-red-600">-{pastry.discountPercent}%</span>
+                </>
+              )}
+            </div>
+            {discounted && (
+              <p className="mt-1 text-sm text-red-600">
+                Giá ưu đãi bánh mới ra lò trong ngày, áp dụng đến {new Date(pastry.discountUntil).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}.
+              </p>
+            )}
 
             {/* Description */}
             <div className="mt-6 border-t border-stone-200 pt-6">

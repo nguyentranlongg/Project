@@ -32,6 +32,8 @@ import java.util.*;
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @Slf4j
 public class OrderServiceImpl implements OrderService {
+    /** Thời gian giữ chỗ tồn kho cho giao dịch VNPay (link thanh toán sống 15 phút). */
+    static final int RESERVATION_MINUTES = 20;
     OrderRepository orderRepository;
     PastryRepository pastryRepository;
     AccountCredentialRepository accountCredentialRepository;
@@ -70,15 +72,16 @@ public class OrderServiceImpl implements OrderService {
                 if (!pOpt.isPresent()) continue;
                 Pastry pastry = pOpt.get();
 
-                warehouseInventoryService.consume(pastry, it.getQty());
+                warehouseInventoryService.consume(pastry, it.getQty(), order.getId());
 
                 OrderDetail od = new OrderDetail();
                 od.setId(UUID.randomUUID().toString());
                 od.setPastry(pastry);
                 od.setSoLuong(it.getQty());
+                od.setUnitPrice(pastry.getSalePrice());
                 od.setOrder(order);
                 details.add(od);
-                total += (pastry.getPrice() * it.getQty());
+                total += od.effectiveUnitPrice() * it.getQty();
             }
         }
 
@@ -104,7 +107,7 @@ public class OrderServiceImpl implements OrderService {
             rdr.setPastryId(od.getPastry().getId());
             rdr.setName(od.getPastry().getName());
             rdr.setQty(od.getSoLuong());
-            rdr.setPrice(od.getPastry().getPrice());
+            rdr.setPrice(od.effectiveUnitPrice());
             rdr.setImage(od.getPastry().getImageUrl());
             out.add(rdr);
         }
@@ -153,67 +156,125 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse placeOrderFromTransaction(String txnRef) {
-        // ... (Giữ nguyên code phần VNPAY transaction như trước)
+        VnPayTransaction tx = vnPayTransactionRepository.findById(txnRef).orElse(null);
+        if (tx == null) return null;
+        if (orderRepository.existsById(txnRef)) {
+            return mapOrderToResponse(orderRepository.findById(txnRef).get()); // VNPay gọi lại nhiều lần
+        }
+        iuh.fit.se.dtos.request.OrderRequest req;
+        Map<String, Double> prices;
         try {
-            VnPayTransaction tx = vnPayTransactionRepository.findById(txnRef).orElse(null);
-            if (tx == null) return null;
-
-            iuh.fit.se.dtos.request.OrderRequest req = objectMapper.readValue(tx.getPayload(), iuh.fit.se.dtos.request.OrderRequest.class);
-            AccountCredential account = accountCredentialRepository.findByCredential(tx.getUserId());
-            iuh.fit.se.entities.User user = (account != null) ? account.getUser() : null;
-
-            Order order = new Order();
-            order.setId(tx.getId());
-            order.setNgayDatHang(LocalDateTime.now());
-            order.setTrangThai(TrangThaiDH.PAID);
-            order.setPaymentStatus(PaymentStatus.PAID); // VNPay đã trả tiền thành công
-            order.setCustomer(user);
-            order.setPaymentMethod(req.getPaymentMethod() != null ? req.getPaymentMethod() : "VNPAY");
-
-            // Copy bank info logic... (giữ nguyên)
-
-            List<OrderDetail> details = new ArrayList<>();
-            double total = 0.0;
-            if (req.getItems() != null) {
-                for (OrderItemRequest it : req.getItems()) {
-                    if (it == null || it.getPastryId() == null || it.getQty() <= 0) continue;
-                    Optional<Pastry> pOpt = pastryRepository.findById(it.getPastryId());
-                    if (!pOpt.isPresent()) continue;
-                    Pastry pastry = pOpt.get();
-
-                    warehouseInventoryService.consume(pastry, it.getQty());
-
-                    OrderDetail od = new OrderDetail();
-                    od.setId(UUID.randomUUID().toString());
-                    od.setPastry(pastry);
-                    od.setSoLuong(it.getQty());
-                    od.setOrder(order);
-                    details.add(od);
-                    total += (pastry.getPrice() * it.getQty());
-                }
-            }
-            order.setTongTien(total);
-            order.setOrderDetails(details);
-            orderRepository.save(order);
-
-            // Clear cart logic... (giữ nguyên)
-            if (user != null) {
-                cartRepository.findByUser_Id(user.getId()).ifPresent(c -> {
-                    c.getCartItems().clear();
-                    cartRepository.save(c);
-                });
-            }
-
-            tx.setStatus("PAID");
-            vnPayTransactionRepository.save(tx);
-
-            // Build response... (giữ nguyên)
-            OrderResponse resp = new OrderResponse();
-            resp.setId(order.getId());
-            // ... copy fields
-            return resp;
+            req = objectMapper.readValue(tx.getPayload(), iuh.fit.se.dtos.request.OrderRequest.class);
+            prices = tx.getPriceSnapshot() == null ? Map.of()
+                    : objectMapper.readValue(tx.getPriceSnapshot(),
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Double>>() {});
         } catch (Exception ex) {
             throw new RuntimeException(ex);
+        }
+        AccountCredential account = accountCredentialRepository.findByCredential(tx.getUserId());
+        iuh.fit.se.entities.User user = (account != null) ? account.getUser() : null;
+
+        Order order = new Order();
+        order.setId(tx.getId());
+        order.setNgayDatHang(LocalDateTime.now());
+        order.setPaymentStatus(PaymentStatus.PAID); // VNPay đã trả tiền thành công
+        order.setCustomer(user);
+        order.setPaymentMethod(req.getPaymentMethod() != null ? req.getPaymentMethod() : "VNPAY");
+        order.setBankAccountName(req.getBankAccountName());
+        order.setBankAccountNumber(req.getBankAccountNumber());
+        order.setBankName(req.getBankName());
+
+        Map<Pastry, Integer> lines = new LinkedHashMap<>();
+        if (req.getItems() != null) {
+            for (OrderItemRequest it : req.getItems()) {
+                if (it == null || it.getPastryId() == null || it.getQty() == null || it.getQty() <= 0) continue;
+                pastryRepository.findById(it.getPastryId()).ifPresent(p -> lines.merge(p, it.getQty(), Integer::sum));
+            }
+        }
+
+        // Hàng đã được giữ chỗ lúc tạo giao dịch thì không trừ kho lần nữa.
+        // Nếu giữ chỗ đã hết hạn (khách thanh toán quá lâu) thì thử xuất lại; không đủ hàng -> chờ hoàn tiền.
+        boolean stockOk = warehouseInventoryService.hasActiveAllocation(txnRef)
+                || warehouseInventoryService.tryConsumeAll(lines, txnRef);
+        if (stockOk) {
+            order.setTrangThai(TrangThaiDH.PAID);
+        } else {
+            order.setTrangThai(TrangThaiDH.REFUND_PENDING);
+            order.setLyDoHuy("Hết hàng sau khi khách đã thanh toán VNPay - cửa hàng hoàn tiền cho khách.");
+            log.warn("[VNPay] Giao dịch {} đã thanh toán nhưng không đủ hàng -> REFUND_PENDING", txnRef);
+        }
+
+        List<OrderDetail> details = new ArrayList<>();
+        double total = 0.0;
+        for (Map.Entry<Pastry, Integer> line : lines.entrySet()) {
+            Pastry pastry = line.getKey();
+            OrderDetail od = new OrderDetail();
+            od.setId(UUID.randomUUID().toString());
+            od.setPastry(pastry);
+            od.setSoLuong(line.getValue());
+            od.setUnitPrice(prices.getOrDefault(pastry.getId(), pastry.getSalePrice()));
+            od.setOrder(order);
+            details.add(od);
+            total += od.effectiveUnitPrice() * line.getValue();
+        }
+        order.setTongTien(total);
+        order.setOrderDetails(details);
+        orderRepository.save(order);
+
+        if (user != null) {
+            cartRepository.findByUser_Id(user.getId()).ifPresent(c -> {
+                c.getCartItems().clear();
+                cartRepository.save(c);
+            });
+        }
+
+        tx.setStatus("PAID");
+        vnPayTransactionRepository.save(tx);
+        return mapOrderToResponse(order);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Double> reserveStockForTransaction(String txnRef, List<OrderItemRequest> items) {
+        Map<Pastry, Integer> lines = new LinkedHashMap<>();
+        for (OrderItemRequest it : items) {
+            if (it == null || it.getPastryId() == null || it.getQty() == null || it.getQty() <= 0) continue;
+            Pastry p = pastryRepository.findById(it.getPastryId())
+                    .orElseThrow(() -> new AppException(HttpCode.NOT_FOUND));
+            lines.merge(p, it.getQty(), Integer::sum);
+        }
+        if (lines.isEmpty()) {
+            throw new AppException(HttpCode.BAD_REQUEST);
+        }
+        for (Map.Entry<Pastry, Integer> line : lines.entrySet()) {
+            // Trừ kho ngay = giữ chỗ; thiếu hàng sẽ báo lỗi TRƯỚC khi khách sang cổng thanh toán
+            warehouseInventoryService.consume(line.getKey(), line.getValue(), txnRef);
+        }
+        Map<String, Double> prices = new LinkedHashMap<>();
+        for (Pastry p : lines.keySet()) {
+            prices.put(p.getId(), p.getSalePrice());
+        }
+        return prices;
+    }
+
+    @Override
+    @Transactional
+    public void releaseTransaction(String txnRef, String reason) {
+        int restored = warehouseInventoryService.release(txnRef, reason);
+        if (restored > 0) {
+            log.info("[VNPay] Nhả {} cái đã giữ chỗ cho giao dịch {} ({})", restored, txnRef, reason);
+        }
+    }
+
+    /** Giao dịch VNPay giữ chỗ quá hạn link thanh toán (15 phút) + 5 phút dự phòng mà chưa có kết quả -> nhả hàng. */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 300000)
+    @Transactional
+    public void expireStaleReservations() {
+        LocalDateTime limit = LocalDateTime.now().minusMinutes(RESERVATION_MINUTES);
+        for (VnPayTransaction tx : vnPayTransactionRepository.findByStatusAndStockReservedTrueAndCreatedAtBefore("PENDING", limit)) {
+            releaseTransaction(tx.getId(), "hết thời gian thanh toán VNPay");
+            tx.setStatus("EXPIRED");
+            vnPayTransactionRepository.save(tx);
         }
     }
 
@@ -266,7 +327,7 @@ public class OrderServiceImpl implements OrderService {
                 if (od.getPastry() != null) {
                     dr.setPastryId(od.getPastry().getId());
                     dr.setName(od.getPastry().getName());
-                    dr.setPrice(od.getPastry().getPrice());
+                    dr.setPrice(od.effectiveUnitPrice());
                     dr.setImage(od.getPastry().getImageUrl());
                 }
                 dr.setQty(od.getSoLuong());
@@ -298,8 +359,8 @@ public class OrderServiceImpl implements OrderService {
         if (order.getTrangThai() == TrangThaiDH.PENDING) {
             order.setTrangThai(TrangThaiDH.CANCELLED);
 
-            // --- [START] LOGIC HOÀN TRẢ TỒN KHO KHI HỦY ĐƠN ---
-            if (order.getOrderDetails() != null) {
+            // Trả hàng về ĐÚNG các lô đã xuất; đơn cũ chưa có phân bổ lô thì cộng vào tồn tổng như trước
+            if (warehouseInventoryService.release(order.getId(), "khách hủy đơn") < 0 && order.getOrderDetails() != null) {
                 for (OrderDetail od : order.getOrderDetails()) {
                     Pastry p = od.getPastry();
                     if (p != null) {
@@ -318,8 +379,9 @@ public class OrderServiceImpl implements OrderService {
 
         } else if (order.getTrangThai() == TrangThaiDH.PAID) {
             order.setTrangThai(TrangThaiDH.REFUND_PENDING);
-            // Với REFUND_PENDING (đã thanh toán), thường admin duyệt hoàn tiền mới hoàn kho
-            // Nên tạm thời chưa cộng lại stock ở đây.
+            // Đơn đã trả tiền nhưng cửa hàng chưa xác nhận/chuẩn bị -> bánh vẫn trong tủ, trả về đúng lô ngay;
+            // phần tiền chờ admin hoàn và tải chứng từ.
+            warehouseInventoryService.release(order.getId(), "khách hủy đơn đã thanh toán");
         } else {
             throw new RuntimeException("Chỉ có thể hủy đơn hàng khi đang ở trạng thái PENDING hoặc PAID");
         }

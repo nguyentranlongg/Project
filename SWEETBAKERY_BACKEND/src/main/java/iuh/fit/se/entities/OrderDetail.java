@@ -23,4 +23,13 @@ public class OrderDetail {
     @ManyToOne
     @JoinColumn(name = "banh_ngot_id")
     private Pastry pastry;
+
+    /** Đơn giá tại thời điểm đặt (đã tính giảm giá nếu có). Đơn cũ chưa có thì dùng giá hiện tại của bánh. */
+    @Column(name = "unit_price")
+    private Double unitPrice;
+
+    public double effectiveUnitPrice() {
+        if (unitPrice != null) return unitPrice;
+        return pastry != null && pastry.getPrice() != null ? pastry.getPrice() : 0.0;
+    }
 }

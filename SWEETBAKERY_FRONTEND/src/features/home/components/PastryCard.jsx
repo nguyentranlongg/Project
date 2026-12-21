@@ -53,8 +53,11 @@ const HeartIcon = ({ className, filled }) => (
 export default function PastryCard({ pastry }) {
   const image = pastry.imageUrl || pastry.image || "/placeholder.png";
   const name = pastry.name || pastry.title || "Sản phẩm";
+  // Giá bán thực tế: có giảm giá lô cận hạn thì dùng salePrice
+  const unitPrice = pastry.salePrice ?? pastry.price;
+  const discounted = pastry.salePrice != null && pastry.price != null && pastry.salePrice < pastry.price;
   const price =
-    pastry.price != null ? Number(pastry.price).toLocaleString("vi-VN") + "₫" : "Liên hệ";
+    unitPrice != null ? Number(unitPrice).toLocaleString("vi-VN") + "₫" : "Liên hệ";
   const description = pastry.description || "";
 
   // -----------------------------
@@ -111,7 +114,7 @@ export default function PastryCard({ pastry }) {
       const item = {
         id: pastry.id,
         name: pastry.name || pastry.title,
-        price: Number(pastry.price || 0),
+        price: Number(unitPrice || 0),
         qty: 1,
         size: "",
         image: pastry.imageUrl || pastry.image || "/placeholder.png",
@@ -183,8 +186,16 @@ export default function PastryCard({ pastry }) {
 
         <div className="flex items-center justify-between border-t border-stone-100 pt-3 mt-auto">
           <div className="flex flex-col">
-            <span className="text-xs text-stone-400 font-medium">Giá bán</span>
+            <span className="text-xs text-stone-400 font-medium">
+              Giá bán
+              {discounted && (
+                <span className="ml-1 rounded bg-red-100 px-1.5 py-0.5 font-semibold text-red-600">-{pastry.discountPercent}%</span>
+              )}
+            </span>
             <span className="text-lg font-bold text-amber-700">{price}</span>
+            {discounted && (
+              <span className="text-xs text-stone-400 line-through">{Number(pastry.price).toLocaleString("vi-VN")}₫</span>
+            )}
           </div>
 
           <button

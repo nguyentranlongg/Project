@@ -143,15 +143,16 @@ public class OrderAdminServiceImpl implements OrderAdminService {
             }
             Pastry pastry = pastryRepository.findById(item.getPastryId())
                     .orElseThrow(() -> new AppException(HttpCode.NOT_FOUND));
-            warehouseInventoryService.consume(pastry, item.getQty());
+            warehouseInventoryService.consume(pastry, item.getQty(), order.getId());
 
             OrderDetail detail = new OrderDetail();
             detail.setId(UUID.randomUUID().toString());
             detail.setPastry(pastry);
             detail.setSoLuong(item.getQty());
+            detail.setUnitPrice(pastry.getSalePrice());
             detail.setOrder(order);
             details.add(detail);
-            total += pastry.getPrice() * item.getQty();
+            total += detail.effectiveUnitPrice() * item.getQty();
         }
         if (details.isEmpty()) {
             throw new AppException(HttpCode.BAD_REQUEST);
@@ -239,7 +240,7 @@ public class OrderAdminServiceImpl implements OrderAdminService {
                 dr.setPastryId(od.getPastry() != null ? od.getPastry().getId() : null);
                 dr.setName(od.getPastry() != null ? od.getPastry().getName() : null);
                 dr.setQty(od.getSoLuong());
-                dr.setPrice(od.getPastry() != null ? od.getPastry().getPrice() : null);
+                dr.setPrice(od.effectiveUnitPrice());
                 dr.setImage(od.getPastry() != null ? od.getPastry().getImageUrl() : null);
                 items.add(dr);
             }

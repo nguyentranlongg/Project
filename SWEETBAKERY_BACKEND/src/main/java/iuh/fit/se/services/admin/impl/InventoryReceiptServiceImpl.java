@@ -80,6 +80,7 @@ public class InventoryReceiptServiceImpl implements InventoryReceiptService {
             }
             Pastry pastry = pastryRepository.findById(item.getPastryId())
                     .orElseThrow(() -> new AppException(HttpCode.NOT_FOUND));
+            warehouseInventoryService.lock(pastry); // khóa dòng tồn kho trước khi cộng
             int newStock = pastry.getStockQuantity() + item.getQuantity();
             pastry.setStockQuantity(newStock);
             if (newStock > 0 && pastry.getStatus() == PastryStatus.OUT_OF_STOCK) {

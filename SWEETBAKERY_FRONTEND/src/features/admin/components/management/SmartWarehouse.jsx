@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { TrendingUp, TrendingDown, AlertTriangle, ClipboardList, Sparkles, Download, X, RefreshCw } from "lucide-react";
+import { TrendingUp, TrendingDown, AlertTriangle, ClipboardList, Sparkles, Download, X, RefreshCw, Target, Tag } from "lucide-react";
 import adminApi from "../../apis/adminApi";
 
 const money = (v) => `${Math.round(v || 0).toLocaleString("vi-VN")}đ`;
@@ -159,14 +159,22 @@ function ForecastTab() {
         </div>
       )}
 
+      <AccuracyPanel windowDays={days} />
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-600">
             <tr>
               <th className="text-left p-3">Bánh</th>
-              <th className="text-right p-3">Bán 7 ngày</th>
-              <th className="text-right p-3">Xu hướng</th>
-              <th className="text-right p-3">TB/ngày</th>
+              <th className="text-right p-3" title="Tổng số bán trong 7 ngày gần nhất (không tính hôm nay), không phụ thuộc ô Dữ liệu">
+                Đã bán 7 ngày qua
+              </th>
+              <th className="text-right p-3" title="(7 ngày gần nhất − 7 ngày liền trước) ÷ 7 ngày liền trước">
+                So với 7 ngày trước
+              </th>
+              <th className="text-right p-3" title="Trung bình mỗi ngày trong số ngày chọn ở ô Dữ liệu">
+                TB/ngày ({days} ngày)
+              </th>
               <th className="text-right p-3">Dự báo mai</th>
               <th className="text-right p-3">Tồn còn hạn</th>
               <th className="text-right p-3">Đề xuất làm</th>
@@ -233,6 +241,122 @@ function ForecastTab() {
   );
 }
 
+/* ---------- Độ chính xác dự báo (backtest) ---------- */
+
+const pct = (v) => (v == null ? "–" : `${String(v).replace(".", ",")}%`);
+const num = (v) => (v == null ? "–" : String(v).replace(".", ","));
+
+function AccuracyPanel({ windowDays }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [showItems, setShowItems] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await adminApi.getForecastAccuracy(windowDays, 14);
+      setData(res.data?.data);
+    } catch {
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [windowDays]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (loading) {
+    return <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-400">Đang đánh giá độ chính xác dự báo…</div>;
+  }
+  if (!data) return null;
+
+  const better = data.improvementVsNaive != null && data.improvementVsNaive > 0;
+  const rows = [
+    { name: "Hệ thống (WMA × hệ số thứ)", mae: data.maeModel, wape: data.wapeModel, mape: data.mapeModel, highlight: true },
+    { name: "Trung bình 7 ngày", mae: data.maeMa7, wape: data.wapeMa7, mape: data.mapeMa7 },
+    { name: "Ngây thơ (bán bằng hôm qua)", mae: data.maeNaive, wape: data.wapeNaive, mape: data.mapeNaive },
+  ];
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-semibold text-slate-800 flex items-center gap-2">
+            <Target size={16} className="text-amber-600" /> Độ chính xác dự báo (kiểm tra lại trên lịch sử bán đã có)
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">
+            {data.method}. Kỳ kiểm tra {new Date(data.fromDate).toLocaleDateString("vi-VN")} – {new Date(data.toDate).toLocaleDateString("vi-VN")},{" "}
+            {data.pastryCount} sản phẩm, {data.points} điểm dự báo, {data.actualTotal} cái bán thực tế.
+          </p>
+        </div>
+        {data.improvementVsNaive != null && (
+          <div className={`rounded-lg px-3 py-2 text-center ${better ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
+            <div className="text-2xl font-bold">{better ? "−" : "+"}{pct(Math.abs(data.improvementVsNaive))}</div>
+            <div className="text-xs">sai số so với dự báo ngây thơ</div>
+          </div>
+        )}
+      </div>
+
+      <table className="w-full text-sm">
+        <thead className="text-slate-500">
+          <tr>
+            <th className="text-left py-1">Phương pháp</th>
+            <th className="text-right py-1" title="Sai trung bình mỗi ngày, mỗi sản phẩm">MAE (cái)</th>
+            <th className="text-right py-1" title="Tổng sai / tổng bán thực tế">WAPE</th>
+            <th className="text-right py-1" title="Sai % trung bình trên các ngày có bán">MAPE</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.name} className={`border-t border-slate-100 ${r.highlight ? "font-semibold text-amber-800" : "text-slate-600"}`}>
+              <td className="py-1.5">{r.name}</td>
+              <td className="py-1.5 text-right">{num(r.mae)}</td>
+              <td className="py-1.5 text-right">{pct(r.wape)}</td>
+              <td className="py-1.5 text-right">{pct(r.mape)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <p className="text-sm text-slate-700">{data.conclusion}</p>
+
+      {data.items?.length > 0 && (
+        <div>
+          <button onClick={() => setShowItems((v) => !v)} className="text-xs text-amber-700 hover:underline">
+            {showItems ? "Ẩn chi tiết từng sản phẩm" : "Xem chi tiết từng sản phẩm"}
+          </button>
+          {showItems && (
+            <table className="w-full text-xs mt-2">
+              <thead className="text-slate-500">
+                <tr>
+                  <th className="text-left py-1">Bánh</th>
+                  <th className="text-right py-1">Bán thực tế</th>
+                  <th className="text-right py-1">MAE hệ thống</th>
+                  <th className="text-right py-1">MAE ngây thơ</th>
+                  <th className="text-right py-1">WAPE hệ thống</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((i) => (
+                  <tr key={i.pastryId} className="border-t border-slate-100">
+                    <td className="py-1">{i.pastryName}</td>
+                    <td className="py-1 text-right">{i.actualTotal}</td>
+                    <td className={`py-1 text-right ${i.maeModel <= i.maeNaive ? "text-emerald-700" : "text-red-600"}`}>{num(i.maeModel)}</td>
+                    <td className="py-1 text-right">{num(i.maeNaive)}</td>
+                    <td className="py-1 text-right">{pct(i.wapeModel)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ======================== 2. CẬN HẠN ======================== */
 
 const SEVERITY = {
@@ -281,6 +405,56 @@ function NearExpiryTab() {
     }
   };
 
+  const applyDiscount = async (b) => {
+    const input = window.prompt(
+      `Giảm giá "${b.pastryName}" (lô hết hạn ${fmtTime(b.expiryDate)}) bao nhiêu %?\nGiảm giá tự hết khi lô bán hết, bị hủy hoặc tới hạn.`,
+      String(b.suggestedDiscount || 20)
+    );
+    if (input === null) return;
+    const percent = Number(input);
+    if (!Number.isFinite(percent) || percent < 5 || percent > 90) {
+      alert("Mức giảm phải từ 5% đến 90%.");
+      return;
+    }
+    setBusy(b.batchId);
+    try {
+      const res = await adminApi.applyBatchDiscount(b.batchId, percent);
+      alert(res.data?.message || "Đã áp giảm giá.");
+      await load();
+    } catch (err) {
+      alert(errMsg(err, "Áp giảm giá thất bại."));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const removeDiscount = async (b) => {
+    if (!window.confirm(`Bỏ giảm giá, đưa "${b.pastryName}" về giá gốc?`)) return;
+    setBusy(b.batchId);
+    try {
+      await adminApi.removePastryDiscount(b.pastryId);
+      await load();
+    } catch (err) {
+      alert(errMsg(err, "Bỏ giảm giá thất bại."));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const applyAll = async () => {
+    if (!window.confirm(`Tự áp mức giảm đề xuất cho mọi lô có nguy cơ dư trong ${hours} giờ tới?`)) return;
+    setBusy("ALL");
+    try {
+      const res = await adminApi.applySuggestedDiscounts(hours);
+      alert(res.data?.message || "Đã áp giảm giá.");
+      await load();
+    } catch (err) {
+      alert(errMsg(err, "Áp giảm giá thất bại."));
+    } finally {
+      setBusy("");
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -297,6 +471,13 @@ function NearExpiryTab() {
           </select>
           <button onClick={load} className="p-2 border rounded-lg hover:bg-slate-50" title="Tải lại">
             <RefreshCw size={16} />
+          </button>
+          <button
+            onClick={applyAll}
+            disabled={busy === "ALL" || !data?.items?.some((b) => b.suggestedDiscount > 0)}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+          >
+            <Tag size={14} /> Tự áp giảm giá đề xuất
           </button>
         </div>
       </div>
@@ -347,12 +528,36 @@ function NearExpiryTab() {
                       {SEVERITY[b.severity]?.label}
                     </span>
                     <div className="text-xs text-slate-500 mt-1">{b.suggestion}</div>
+                    {b.activeDiscount != null && (
+                      <div className="mt-1 text-xs font-medium text-emerald-700">
+                        {b.discountOnThisBatch ? `Đang giảm ${b.activeDiscount}% cho lô này` : `Bánh đang giảm ${b.activeDiscount}% (lô khác)`}
+                      </div>
+                    )}
                   </td>
-                  <td className="p-3 text-right">
+                  <td className="p-3 text-right space-y-1 whitespace-nowrap">
+                    {b.discountOnThisBatch ? (
+                      <button
+                        disabled={busy === b.batchId}
+                        onClick={() => removeDiscount(b)}
+                        className="block w-full px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        Bỏ giảm giá
+                      </button>
+                    ) : (
+                      b.suggestedDiscount > 0 && (
+                        <button
+                          disabled={busy === b.batchId}
+                          onClick={() => applyDiscount(b)}
+                          className="block w-full px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs hover:bg-amber-700 disabled:opacity-50"
+                        >
+                          Giảm {b.suggestedDiscount}%
+                        </button>
+                      )
+                    )}
                     <button
                       disabled={busy === b.batchId}
                       onClick={() => dispose(b)}
-                      className="px-3 py-1.5 rounded-lg border border-red-300 text-red-600 text-xs hover:bg-red-50 disabled:opacity-50"
+                      className="block w-full px-3 py-1.5 rounded-lg border border-red-300 text-red-600 text-xs hover:bg-red-50 disabled:opacity-50"
                     >
                       Hủy lô
                     </button>

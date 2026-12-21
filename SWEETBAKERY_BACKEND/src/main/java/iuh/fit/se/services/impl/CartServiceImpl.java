@@ -146,7 +146,8 @@ public class CartServiceImpl implements CartService {
             iuh.fit.se.dtos.response.CartItemResponse r = new iuh.fit.se.dtos.response.CartItemResponse();
             r.setPastryId(ci.getPastry().getId());
             r.setName(ci.getPastry().getName());
-            r.setPrice(ci.getPastry().getPrice());
+            r.setPrice(ci.getPastry().getSalePrice());
+            r.setOriginalPrice(ci.getPastry().getPrice());
             r.setQty(ci.getSoLuong());
             r.setImageUrl(ci.getPastry().getImageUrl());
             r.setSize(null);

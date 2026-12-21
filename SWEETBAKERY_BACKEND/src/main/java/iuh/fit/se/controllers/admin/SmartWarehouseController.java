@@ -7,6 +7,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,6 +38,38 @@ public class SmartWarehouseController {
         smartWarehouseService.requestProduction(pastryId, qty);
         return ApiResponse.<Boolean>builder().code(HttpCode.OK.getCODE())
                 .message("Đã gửi yêu cầu sản xuất " + qty + " cái tới bếp.").data(true).build();
+    }
+
+    /** Đánh giá sai số dự báo bằng backtest: MAE / WAPE / MAPE, so với dự báo ngây thơ và TB 7 ngày. */
+    @GetMapping("/forecast-accuracy")
+    ApiResponse<SmartWarehouseService.ForecastAccuracy> forecastAccuracy(
+            @RequestParam(defaultValue = "14") int windowDays,
+            @RequestParam(defaultValue = "14") int testDays) {
+        return ok(smartWarehouseService.forecastAccuracy(windowDays, testDays));
+    }
+
+    @PostMapping("/batches/{batchId}/discount")
+    ApiResponse<Boolean> applyDiscount(@PathVariable String batchId, @RequestBody Map<String, Integer> body) {
+        int percent = body == null || body.get("percent") == null ? 0 : body.get("percent");
+        var pastry = smartWarehouseService.applyBatchDiscount(batchId, percent);
+        return ApiResponse.<Boolean>builder().code(HttpCode.OK.getCODE())
+                .message("Đã giảm " + percent + "% cho " + pastry.getName() + " đến khi lô hết hàng/hết hạn.")
+                .data(true).build();
+    }
+
+    @DeleteMapping("/pastries/{pastryId}/discount")
+    ApiResponse<Boolean> removeDiscount(@PathVariable String pastryId) {
+        smartWarehouseService.removeDiscount(pastryId);
+        return ApiResponse.<Boolean>builder().code(HttpCode.OK.getCODE())
+                .message("Đã bỏ giảm giá, bánh trở về giá gốc.").data(true).build();
+    }
+
+    @PostMapping("/near-expiry/apply-discounts")
+    ApiResponse<Integer> applySuggestedDiscounts(@RequestParam(defaultValue = "24") int hours) {
+        int count = smartWarehouseService.applySuggestedDiscounts(hours);
+        return ApiResponse.<Integer>builder().code(HttpCode.OK.getCODE())
+                .message(count == 0 ? "Không có lô nào cần giảm giá." : "Đã tự áp giảm giá đề xuất cho " + count + " sản phẩm.")
+                .data(count).build();
     }
 
     @GetMapping("/near-expiry")

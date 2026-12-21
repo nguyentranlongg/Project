@@ -60,6 +60,7 @@ public class StockAdjustmentServiceImpl implements StockAdjustmentService {
 
         Pastry pastry = pastryRepository.findById(request.getPastryId())
                 .orElseThrow(() -> new AppException(HttpCode.NOT_FOUND));
+        warehouseInventoryService.lock(pastry); // đọc tồn mới nhất và giữ khóa trong lúc điều chỉnh
         int oldQuantity = pastry.getStockQuantity();
         int newQuantity = request.getNewQuantity();
         pastry.setStockQuantity(newQuantity);

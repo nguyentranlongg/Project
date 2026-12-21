@@ -73,6 +73,13 @@ const adminApi = {
   getDemandForecast: (days = 14) => axiosClient.get("/admin/api/v1/smart-warehouse/forecast", { params: { days } }),
   requestProductionQty: (pastryId, quantity) =>
     axiosClient.post(`/admin/api/v1/smart-warehouse/forecast/${pastryId}/request-production`, { quantity }),
+  getForecastAccuracy: (windowDays = 14, testDays = 14) =>
+    axiosClient.get("/admin/api/v1/smart-warehouse/forecast-accuracy", { params: { windowDays, testDays } }),
+  applyBatchDiscount: (batchId, percent) =>
+    axiosClient.post(`/admin/api/v1/smart-warehouse/batches/${batchId}/discount`, { percent }),
+  removePastryDiscount: (pastryId) => axiosClient.delete(`/admin/api/v1/smart-warehouse/pastries/${pastryId}/discount`),
+  applySuggestedDiscounts: (hours = 24) =>
+    axiosClient.post("/admin/api/v1/smart-warehouse/near-expiry/apply-discounts", null, { params: { hours } }),
   getNearExpiry: (hours = 24) => axiosClient.get("/admin/api/v1/smart-warehouse/near-expiry", { params: { hours } }),
   disposeBatch: (batchId, reason) =>
     axiosClient.post(`/admin/api/v1/smart-warehouse/batches/${batchId}/dispose`, { reason }),

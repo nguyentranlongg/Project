@@ -315,7 +315,9 @@ public class ChatServiceImpl implements ChatService {
                 .map(p -> String.join(" | ",
                         p.getId(),
                         p.getName(),
-                        p.getPrice() == null ? "Liên hệ" : nf.format(Math.round(p.getPrice())) + "đ",
+                        p.getPrice() == null ? "Liên hệ" : nf.format(Math.round(p.getSalePrice())) + "đ"
+                                + (p.isDiscountActive() ? " (đang giảm " + p.getDiscountPercent() + "%, giá gốc "
+                                + nf.format(Math.round(p.getPrice())) + "đ)" : ""),
                         p.getCategory() != null ? p.getCategory().getName() : "",
                         shorten(p.getDescription(), 90)))
                 .collect(Collectors.joining("\n"));

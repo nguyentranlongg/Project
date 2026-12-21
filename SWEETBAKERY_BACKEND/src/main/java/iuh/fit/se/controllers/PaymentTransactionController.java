@@ -32,6 +32,7 @@ public class PaymentTransactionController {
     private final VnPayTransactionRepository txRepo;
     private final PastryRepository pastryRepository;
     private final ObjectMapper objectMapper;
+    private final iuh.fit.se.services.OrderService orderService;
 
     /** Địa chỉ công khai của backend (vd https://xxx.ngrok.app). Để trống = tự lấy theo request. */
     @Value("${vnpay.public-base-url:}")
@@ -53,27 +54,14 @@ public class PaymentTransactionController {
             // store username as userId for now
 
             String txnRef = generateTxnRef();
-            // compute amount server-side from item ids to avoid client tampering
-            long amount = 0L;
-            if (request.getItems() != null) {
-                for (var it : request.getItems()) {
-                    if (it == null)
-                        continue;
-                    String pastryId = it.getPastryId();
-                    Integer qty = it.getQty();
-                    if (pastryId == null || qty == null)
-                        continue;
-                    Pastry p = pastryRepository.findById(pastryId).orElse(null);
-                    if (p == null) {
-                        return ResponseEntity.status(400)
-                                .body(java.util.Map.of("error", "Invalid pastry id: " + pastryId));
-                    }
-                    amount += Math.round(p.getPrice() * qty);
-                }
+            if (request.getItems() == null || request.getItems().isEmpty()) {
+                return ResponseEntity.status(400).body(java.util.Map.of("error", "Giỏ hàng trống"));
             }
-            if (amount <= 0) {
-                return ResponseEntity.status(400)
-                        .body(java.util.Map.of("error", "Invalid order amount"));
+            for (var it : request.getItems()) {
+                if (it != null && it.getPastryId() != null && pastryRepository.findById(it.getPastryId()).isEmpty()) {
+                    return ResponseEntity.status(400)
+                            .body(java.util.Map.of("error", "Invalid pastry id: " + it.getPastryId()));
+                }
             }
 
             String appReturnUrl = request.getAppReturnUrl();
@@ -82,37 +70,64 @@ public class PaymentTransactionController {
                 return ResponseEntity.status(400).body(java.util.Map.of("error", "appReturnUrl không hợp lệ"));
             }
 
-            // VNPay chuyển trình duyệt về địa chỉ này: web gọi qua localhost -> localhost,
-            // điện thoại gọi qua IP LAN -> IP LAN (localhost trên điện thoại là chính điện thoại)
-            String base = (publicBaseUrl != null && !publicBaseUrl.isBlank())
-                    ? publicBaseUrl.replaceAll("/+$", "")
-                    : ServletUriComponentsBuilder.fromContextPath(servletRequest).build().toUriString();
-            String returnUrl = base + "/payments/vnpay/return";
-
-            String clientIp = extractClientIp(servletRequest);
-            String orderInfo = "Thanh toan don hang " + txnRef;
-            String url;
+            // 1) GIỮ CHỖ TỒN KHO TRƯỚC KHI THANH TOÁN: kiểm tra đủ hàng + trừ kho theo FEFO (có khóa dòng).
+            //    Thiếu hàng -> báo ngay, khách không phải trả tiền cho đơn không giao được.
+            java.util.Map<String, Double> prices;
             try {
-                // Attempt to create the VNPay URL first. If credentials are missing
-                // this will throw and we should not persist the transaction.
-                url = vnPayService.createPaymentUrl(txnRef, amount, clientIp, orderInfo, returnUrl);
-            } catch (IllegalStateException ise) {
-                log.error("VNPay configuration error: {}", ise.getMessage());
-                return ResponseEntity.status(500).body(java.util.Map.of("error", ise.getMessage()));
+                prices = orderService.reserveStockForTransaction(txnRef, request.getItems());
+            } catch (RuntimeException ex) {
+                return ResponseEntity.status(409).body(java.util.Map.of("error", ex.getMessage() == null
+                        ? "Sản phẩm không đủ số lượng tồn kho" : ex.getMessage()));
             }
 
-            VnPayTransaction tx = new VnPayTransaction();
-            tx.setId(txnRef);
-            tx.setUserId(username);
-            tx.setPayload(objectMapper.writeValueAsString(request));
-            tx.setAmount((double) amount);
-            tx.setStatus("PENDING");
-            tx.setCreatedAt(LocalDateTime.now());
-            tx.setClientReturnUrl(appReturnUrl != null && !appReturnUrl.isBlank() ? appReturnUrl : null);
-            txRepo.save(tx);
+            try {
+                // 2) Tính tiền ở server theo đơn giá đã chốt (đã gồm giảm giá lô cận hạn nếu có)
+                long amount = 0L;
+                for (var it : request.getItems()) {
+                    if (it == null || it.getPastryId() == null || it.getQty() == null || it.getQty() <= 0) continue;
+                    amount += Math.round(prices.getOrDefault(it.getPastryId(), 0.0) * it.getQty());
+                }
+                if (amount <= 0) {
+                    throw new IllegalArgumentException("Invalid order amount");
+                }
 
-            log.info("Created VNPay txn {} url {}", txnRef, url);
-            return ResponseEntity.ok().body(java.util.Map.of("paymentUrl", url, "txnRef", txnRef));
+                // VNPay chuyển trình duyệt về địa chỉ này: web gọi qua localhost -> localhost,
+                // điện thoại gọi qua IP LAN -> IP LAN (localhost trên điện thoại là chính điện thoại)
+                String base = (publicBaseUrl != null && !publicBaseUrl.isBlank())
+                        ? publicBaseUrl.replaceAll("/+$", "")
+                        : ServletUriComponentsBuilder.fromContextPath(servletRequest).build().toUriString();
+                String returnUrl = base + "/payments/vnpay/return";
+
+                String clientIp = extractClientIp(servletRequest);
+                String orderInfo = "Thanh toan don hang " + txnRef;
+                String url = vnPayService.createPaymentUrl(txnRef, amount, clientIp, orderInfo, returnUrl);
+
+                VnPayTransaction tx = new VnPayTransaction();
+                tx.setId(txnRef);
+                tx.setUserId(username);
+                tx.setPayload(objectMapper.writeValueAsString(request));
+                tx.setAmount((double) amount);
+                tx.setStatus("PENDING");
+                tx.setCreatedAt(LocalDateTime.now());
+                tx.setClientReturnUrl(appReturnUrl != null && !appReturnUrl.isBlank() ? appReturnUrl : null);
+                tx.setStockReserved(true);
+                tx.setPriceSnapshot(objectMapper.writeValueAsString(prices));
+                txRepo.save(tx);
+
+                log.info("Created VNPay txn {} url {}", txnRef, url);
+                return ResponseEntity.ok().body(java.util.Map.of("paymentUrl", url, "txnRef", txnRef));
+            } catch (Exception ex) {
+                // Không tạo được giao dịch -> nhả hàng đã giữ
+                orderService.releaseTransaction(txnRef, "lỗi tạo giao dịch VNPay");
+                if (ex instanceof IllegalStateException) {
+                    log.error("VNPay configuration error: {}", ex.getMessage());
+                    return ResponseEntity.status(500).body(java.util.Map.of("error", ex.getMessage()));
+                }
+                if (ex instanceof IllegalArgumentException) {
+                    return ResponseEntity.status(400).body(java.util.Map.of("error", ex.getMessage()));
+                }
+                throw ex;
+            }
         } catch (Exception ex) {
             log.error("Failed to create VNPay transaction", ex);
             return ResponseEntity.status(500).body(ex.getMessage());

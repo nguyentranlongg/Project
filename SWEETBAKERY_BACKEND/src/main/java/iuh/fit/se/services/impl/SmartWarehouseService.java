@@ -51,12 +51,16 @@ public class SmartWarehouseService {
     StockAdjustmentRepository stockAdjustmentRepository;
     WarehouseNotificationRepository warehouseNotificationRepository;
     AccountCredentialRepository accountCredentialRepository;
+    iuh.fit.se.services.WarehouseInventoryService warehouseInventoryService;
 
     /** Số ngày tồn kho tối đa muốn giữ (bánh tươi không nên làm dư quá 2 ngày bán). */
     static final int MAX_COVER_DAYS = 2;
     /** Hệ số an toàn cộng thêm vào dự báo. */
     static final double SAFETY_FACTOR = 1.2;
+    static final java.util.Locale VI = java.util.Locale.forLanguageTag("vi-VN");
     static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("dd/MM HH:mm");
+    /** Đơn không tính là đã bán: đã hủy, hoặc đang chờ hoàn tiền (hàng đã trả về kho / chưa từng xuất). */
+    static final List<TrangThaiDH> NOT_SOLD = List.of(TrangThaiDH.CANCELLED, TrangThaiDH.REFUND_PENDING);
 
     // ======================== DTO ========================
 
@@ -75,7 +79,8 @@ public class SmartWarehouseService {
                                  LocalDateTime producedAt, LocalDateTime expiryDate, double hoursLeft,
                                  int quantityRemaining, double expectedSales, int estimatedUnsold,
                                  double price, double costPrice, double revenueAtRisk, double costAtRisk,
-                                 String severity, String suggestion) {}
+                                 String severity, String suggestion,
+                                 int suggestedDiscount, Integer activeDiscount, boolean discountOnThisBatch) {}
 
     public record NearExpiryResponse(int hours, int batchCount, int totalQuantity, int totalUnsold,
                                      double totalCostAtRisk, double totalRevenueAtRisk, List<NearExpiryItem> items) {}
@@ -105,7 +110,10 @@ public class SmartWarehouseService {
         LocalDate tomorrow = today.plusDays(1);
         LocalDate start = today.minusDays(n); // n ngày đầy đủ gần nhất, không tính hôm nay (chưa hết ngày)
 
-        Map<String, int[]> daily = dailySales(start, today, n);
+        // Lấy tối thiểu 14 ngày để cột "7 ngày gần nhất / so với 7 ngày trước" luôn đủ dữ liệu,
+        // còn dự báo chỉ dùng n ngày cuối theo lựa chọn của người dùng.
+        int fetch = Math.max(n, 14);
+        Map<String, int[]> daily = dailySales(today.minusDays(fetch), today, fetch);
         Map<String, Integer> usable = usableStockOn(tomorrow.atStartOfDay());
         Map<String, Boolean> pending = pendingProductionRequests();
 
@@ -114,8 +122,9 @@ public class SmartWarehouseService {
             if (p.getStatus() == PastryStatus.DISCONTINUED) {
                 continue;
             }
-            int[] sales = daily.getOrDefault(p.getId(), new int[n]);
-            items.add(buildForecast(p, sales, start, tomorrow, usable.getOrDefault(p.getId(), 0),
+            int[] all = daily.getOrDefault(p.getId(), new int[fetch]);
+            int[] sales = java.util.Arrays.copyOfRange(all, fetch - n, fetch);
+            items.add(buildForecast(p, sales, all, start, tomorrow, usable.getOrDefault(p.getId(), 0),
                     pending.getOrDefault(p.getId(), false)));
         }
         items.sort(Comparator.comparingInt(ForecastItem::suggestedQuantity).reversed()
@@ -129,38 +138,19 @@ public class SmartWarehouseService {
                 tomorrow, weekdayVi(tomorrow.getDayOfWeek()), totalSuggested, need, over, items);
     }
 
-    private ForecastItem buildForecast(Pastry p, int[] sales, LocalDate start, LocalDate target,
+    private ForecastItem buildForecast(Pastry p, int[] sales, int[] last14, LocalDate start, LocalDate target,
                                        int usableStock, boolean pendingRequest) {
         int n = sales.length;
-        // Trung bình động có trọng số: ngày càng gần hôm nay trọng số càng lớn (1..n)
-        double weighted = 0, weightSum = 0, total = 0;
-        for (int i = 0; i < n; i++) {
-            weighted += sales[i] * (i + 1);
-            weightSum += i + 1;
-            total += sales[i];
-        }
-        double wma = weightSum == 0 ? 0 : weighted / weightSum;
-        double mean = total / n;
+        double mean = mean(sales);
+        double factor = weekdayFactor(sales, start, target.getDayOfWeek());
+        double forecast = forecastValue(sales, start, target);
 
-        // Hệ số theo thứ: trung bình các ngày cùng thứ với ngày dự báo / trung bình chung (giới hạn 0.5 – 2)
-        double sameDay = 0;
-        int sameCount = 0;
-        for (int i = 0; i < n; i++) {
-            if (start.plusDays(i).getDayOfWeek() == target.getDayOfWeek()) {
-                sameDay += sales[i];
-                sameCount++;
-            }
-        }
-        double factor = 1.0;
-        if (mean > 0 && sameCount > 0) {
-            factor = Math.max(0.5, Math.min(2.0, (sameDay / sameCount) / mean));
-        }
-        double forecast = round1(wma * factor);
-
+        // Luôn so 7 ngày gần nhất với 7 ngày liền trước (độc lập với cửa sổ dự báo n)
+        int m = last14.length;
         int last7 = 0, prev7 = 0;
-        for (int i = 0; i < n; i++) {
-            if (i >= n - 7) last7 += sales[i];
-            else if (i >= n - 14) prev7 += sales[i];
+        for (int i = 0; i < m; i++) {
+            if (i >= m - 7) last7 += last14[i];
+            else if (i >= m - 14) prev7 += last14[i];
         }
         Double trend = prev7 == 0 ? null : round1((last7 - prev7) * 100.0 / prev7);
 
@@ -192,6 +182,161 @@ public class SmartWarehouseService {
                 p.getPrice() == null ? 0 : p.getPrice(), shelf, last7, prev7, trend,
                 round1(mean), round2(factor), forecast, usableStock, cover, targetStock, suggested,
                 level, advice, pendingRequest);
+    }
+
+    // ---------- Công thức dự báo (hàm thuần, dùng chung cho dự báo thật và backtest) ----------
+
+    static double mean(int[] sales) {
+        if (sales.length == 0) return 0;
+        double total = 0;
+        for (int v : sales) total += v;
+        return total / sales.length;
+    }
+
+    /** Trung bình động có trọng số: ngày thứ i (1 = xa nhất ... n = hôm qua) có trọng số i. */
+    static double weightedMovingAverage(int[] sales) {
+        double weighted = 0, weightSum = 0;
+        for (int i = 0; i < sales.length; i++) {
+            weighted += sales[i] * (i + 1);
+            weightSum += i + 1;
+        }
+        return weightSum == 0 ? 0 : weighted / weightSum;
+    }
+
+    /** Hệ số thứ = TB các ngày cùng thứ với ngày dự báo / TB chung, giới hạn trong [0,5 ; 2]. */
+    static double weekdayFactor(int[] sales, LocalDate start, DayOfWeek targetDay) {
+        double mean = mean(sales);
+        double sameDay = 0;
+        int sameCount = 0;
+        for (int i = 0; i < sales.length; i++) {
+            if (start.plusDays(i).getDayOfWeek() == targetDay) {
+                sameDay += sales[i];
+                sameCount++;
+            }
+        }
+        if (mean <= 0 || sameCount == 0) return 1.0;
+        return Math.max(0.5, Math.min(2.0, (sameDay / sameCount) / mean));
+    }
+
+    /** Dự báo cho ngày target từ chuỗi bán liên tiếp bắt đầu ở start = WMA × hệ số thứ. */
+    static double forecastValue(int[] sales, LocalDate start, LocalDate target) {
+        return round1(weightedMovingAverage(sales) * weekdayFactor(sales, start, target.getDayOfWeek()));
+    }
+
+    // ---------- Đánh giá sai số dự báo (backtest) ----------
+
+    public record AccuracyItem(String pastryId, String pastryName, int actualTotal,
+                               double maeModel, double maeNaive, double maeMa7,
+                               Double wapeModel, Double wapeNaive) {}
+
+    public record ForecastAccuracy(int windowDays, int testDays, LocalDate fromDate, LocalDate toDate,
+                                   int pastryCount, int points, int actualTotal,
+                                   double maeModel, double maeNaive, double maeMa7,
+                                   Double wapeModel, Double wapeNaive, Double wapeMa7,
+                                   Double mapeModel, Double mapeNaive, Double mapeMa7,
+                                   Double improvementVsNaive, Double improvementVsMa7,
+                                   String method, String conclusion, List<AccuracyItem> items) {}
+
+    /** Bộ cộng dồn sai số cho một phương pháp. */
+    static final class ErrorStats {
+        double absSum, actualSum, apeSum;
+        int count, apeCount;
+
+        void add(double forecast, int actual) {
+            double err = Math.abs(forecast - actual);
+            absSum += err;
+            actualSum += actual;
+            count++;
+            if (actual > 0) {
+                apeSum += err / actual;
+                apeCount++;
+            }
+        }
+
+        double mae() { return count == 0 ? 0 : absSum / count; }
+        Double wape() { return actualSum == 0 ? null : absSum / actualSum * 100; }
+        Double mape() { return apeCount == 0 ? null : apeSum / apeCount * 100; }
+    }
+
+    /**
+     * Backtest "walk-forward": với mỗi ngày D trong testDays ngày gần nhất, chỉ dùng windowDays ngày TRƯỚC D
+     * để dự báo D (giống hệt cách hệ thống dự báo ngày mai), rồi so với số bán thực tế của D.
+     * So sánh với 2 cách đơn giản: ngây thơ (bán bằng hôm qua) và trung bình 7 ngày.
+     * MAE = sai trung bình (cái/ngày/sản phẩm); WAPE = tổng sai / tổng bán thực tế; MAPE = sai % TB (ngày có bán).
+     */
+    @Transactional(readOnly = true)
+    public ForecastAccuracy forecastAccuracy(int windowDays, int testDays) {
+        int n = Math.max(7, Math.min(windowDays, 60));
+        int t = Math.max(7, Math.min(testDays, 60));
+        int total = n + t;
+        LocalDate today = LocalDate.now();
+        LocalDate start = today.minusDays(total);
+        Map<String, int[]> daily = dailySales(start, today, total);
+
+        ErrorStats model = new ErrorStats(), naive = new ErrorStats(), ma7 = new ErrorStats();
+        List<AccuracyItem> items = new ArrayList<>();
+        for (Pastry p : pastryRepository.findAll()) {
+            int[] sales = daily.get(p.getId());
+            if (sales == null) continue; // không bán cái nào trong cả giai đoạn -> không có gì để đánh giá
+            ErrorStats m = new ErrorStats(), nv = new ErrorStats(), a7 = new ErrorStats();
+            int actualTotal = 0;
+            for (int d = n; d < total; d++) {
+                int[] history = java.util.Arrays.copyOfRange(sales, d - n, d);
+                LocalDate target = start.plusDays(d);
+                int actual = sales[d];
+                double fModel = forecastValue(history, start.plusDays(d - n), target);
+                double fNaive = sales[d - 1];
+                double fMa7 = mean(java.util.Arrays.copyOfRange(history, n - 7, n));
+                m.add(fModel, actual);
+                nv.add(fNaive, actual);
+                a7.add(fMa7, actual);
+                model.add(fModel, actual);
+                naive.add(fNaive, actual);
+                ma7.add(fMa7, actual);
+                actualTotal += actual;
+            }
+            items.add(new AccuracyItem(p.getId(), p.getName(), actualTotal,
+                    round2(m.mae()), round2(nv.mae()), round2(a7.mae()),
+                    m.wape() == null ? null : round1(m.wape()), nv.wape() == null ? null : round1(nv.wape())));
+        }
+        items.sort(Comparator.comparingInt(AccuracyItem::actualTotal).reversed());
+
+        Double impNaive = improvement(model.wape(), naive.wape());
+        Double impMa7 = improvement(model.wape(), ma7.wape());
+        String conclusion;
+        if (model.count == 0 || model.actualSum == 0) {
+            conclusion = "Chưa đủ dữ liệu bán trong " + total + " ngày gần nhất để đánh giá.";
+        } else {
+            conclusion = String.format(VI,
+                    "Trong %d ngày kiểm tra, dự báo của hệ thống lệch trung bình %.2f cái/ngày/sản phẩm (WAPE %.1f%%). "
+                            + "So với dự báo ngây thơ (bán bằng hôm qua): %s; so với trung bình 7 ngày: %s.",
+                    t, model.mae(), model.wape(), describe(impNaive), describe(impMa7));
+        }
+        return new ForecastAccuracy(n, t, start.plusDays(n), today.minusDays(1), items.size(), model.count,
+                (int) model.actualSum,
+                round2(model.mae()), round2(naive.mae()), round2(ma7.mae()),
+                model.wape() == null ? null : round1(model.wape()),
+                naive.wape() == null ? null : round1(naive.wape()),
+                ma7.wape() == null ? null : round1(ma7.wape()),
+                model.mape() == null ? null : round1(model.mape()),
+                naive.mape() == null ? null : round1(naive.mape()),
+                ma7.mape() == null ? null : round1(ma7.mape()),
+                impNaive, impMa7,
+                "Walk-forward: dự báo từng ngày chỉ bằng " + n + " ngày trước đó, so với thực tế",
+                conclusion, items);
+    }
+
+    /** % giảm sai số (WAPE) của mô hình so với phương pháp đối chứng; dương = tốt hơn. */
+    static Double improvement(Double modelWape, Double baselineWape) {
+        if (modelWape == null || baselineWape == null || baselineWape == 0) return null;
+        return round1((baselineWape - modelWape) / baselineWape * 100);
+    }
+
+    private static String describe(Double improvement) {
+        if (improvement == null) return "chưa so sánh được";
+        return improvement >= 0
+                ? String.format(VI, "sai số thấp hơn %.1f%%", improvement)
+                : String.format(VI, "sai số cao hơn %.1f%%", -improvement);
     }
 
     @Transactional
@@ -254,6 +399,7 @@ public class SmartWarehouseService {
 
                     String severity;
                     String suggestion;
+                    int discount = suggestedDiscount(unsold, remaining, hoursLeft);
                     if (unsold == 0) {
                         severity = "LOW";
                         suggestion = "Dự kiến bán hết trước hạn – giữ nguyên giá, ưu tiên bày phía trước.";
@@ -265,11 +411,13 @@ public class SmartWarehouseService {
                         suggestion = "Có thể dư " + unsold + " cái: giảm giá 20% hoặc tặng kèm đơn hàng.";
                     } else {
                         severity = "HIGH";
-                        suggestion = "Dư nhiều (" + unsold + "/" + remaining + "): giảm giá 30–50%, cân nhắc giảm sản xuất mẻ sau.";
+                        suggestion = "Dư nhiều (" + unsold + "/" + remaining + "): giảm giá 30%, cân nhắc giảm sản xuất mẻ sau.";
                     }
                     items.add(new NearExpiryItem(b.getId(), p.getId(), p.getName(), p.getImageUrl(),
                             b.getProducedAt(), b.getExpiryDate(), round1(hoursLeft), remaining, round1(expected),
-                            unsold, price, costPrice, unsold * price, unsold * costPrice, severity, suggestion));
+                            unsold, price, costPrice, unsold * price, unsold * costPrice, severity, suggestion,
+                            discount, p.isDiscountActive() ? p.getDiscountPercent() : null,
+                            p.isDiscountActive() && b.getId().equals(p.getDiscountBatchId())));
                 }
                 before += remaining;
             }
@@ -283,18 +431,77 @@ public class SmartWarehouseService {
                 items);
     }
 
+    /** Mức giảm đề xuất: bán hết thì 0; còn ≤ 6 giờ 50%; dư ≤ nửa lô 20%; dư nhiều 30%. */
+    static int suggestedDiscount(int unsold, int remaining, double hoursLeft) {
+        if (unsold <= 0) return 0;
+        if (hoursLeft <= 6) return 50;
+        if (unsold <= remaining / 2.0) return 20;
+        return 30;
+    }
+
+    // ======================== GIẢM GIÁ LÔ CẬN HẠN ========================
+
+    /**
+     * Áp giảm giá cho bánh của lô cận hạn. Vì xuất theo FEFO, lô này được bán trước nên phần bán giảm giá
+     * chính là hàng của lô này; giảm giá tự hết khi lô bán hết, bị hủy hoặc tới hạn sử dụng.
+     */
+    @Transactional
+    public Pastry applyBatchDiscount(String batchId, int percent) {
+        if (percent < 5 || percent > 90) {
+            throw new RuntimeException("Mức giảm phải từ 5% đến 90%.");
+        }
+        PastryBatch batch = pastryBatchRepository.findById(batchId)
+                .orElseThrow(() -> new AppException(HttpCode.NOT_FOUND));
+        if (batch.getQuantityRemaining() <= 0 || batch.getExpiryDate() == null
+                || !batch.getExpiryDate().isAfter(LocalDateTime.now())) {
+            throw new RuntimeException("Lô này đã hết hàng hoặc đã hết hạn, không thể giảm giá.");
+        }
+        Pastry pastry = batch.getPastry();
+        pastry.setDiscountPercent(percent);
+        pastry.setDiscountUntil(batch.getExpiryDate());
+        pastry.setDiscountBatchId(batch.getId());
+        return pastryRepository.save(pastry);
+    }
+
+    @Transactional
+    public void removeDiscount(String pastryId) {
+        Pastry pastry = pastryRepository.findById(pastryId).orElseThrow(() -> new AppException(HttpCode.NOT_FOUND));
+        pastry.clearDiscount();
+        pastryRepository.save(pastry);
+    }
+
+    /** Tự áp mức giảm đề xuất cho mọi lô cận hạn có nguy cơ dư (mỗi bánh lấy lô hết hạn sớm nhất). */
+    @Transactional
+    public int applySuggestedDiscounts(int hours) {
+        Map<String, NearExpiryItem> firstPerPastry = new java.util.LinkedHashMap<>();
+        for (NearExpiryItem item : nearExpiry(hours).items()) { // đã sắp theo hạn tăng dần
+            if (item.suggestedDiscount() > 0) {
+                firstPerPastry.putIfAbsent(item.pastryId(), item);
+            }
+        }
+        for (NearExpiryItem item : firstPerPastry.values()) {
+            applyBatchDiscount(item.batchId(), item.suggestedDiscount());
+        }
+        return firstPerPastry.size();
+    }
+
     /** Hủy toàn bộ phần còn lại của một lô (cận hạn / hỏng) và ghi nhận hao hụt. */
     @Transactional
     public int disposeBatch(String batchId, String reason) {
         PastryBatch batch = pastryBatchRepository.findById(batchId)
                 .orElseThrow(() -> new AppException(HttpCode.NOT_FOUND));
+        Pastry pastry = batch.getPastry();
+        warehouseInventoryService.lock(pastry); // chặn đơn hàng đang trừ cùng lô
+        entityManager.refresh(batch);
         int qty = batch.getQuantityRemaining();
         if (qty <= 0) {
             throw new RuntimeException("Lô này đã hết hàng, không còn gì để hủy.");
         }
-        Pastry pastry = batch.getPastry();
         batch.setQuantityRemaining(0);
         pastryBatchRepository.save(batch);
+        if (batch.getId().equals(pastry.getDiscountBatchId())) {
+            pastry.clearDiscount();
+        }
 
         int oldStock = pastry.getStockQuantity();
         int newStock = Math.max(0, oldStock - qty);
@@ -402,11 +609,11 @@ public class SmartWarehouseService {
     private Map<String, int[]> dailySales(LocalDate start, LocalDate endExclusive, int n) {
         List<Object[]> rows = entityManager.createQuery(
                         "select od.pastry.id, o.ngayDatHang, od.soLuong from OrderDetail od join od.order o "
-                                + "where o.ngayDatHang >= :from and o.ngayDatHang < :to and o.trangThai <> :cancel",
+                                + "where o.ngayDatHang >= :from and o.ngayDatHang < :to and o.trangThai not in :excluded",
                         Object[].class)
                 .setParameter("from", start.atStartOfDay())
                 .setParameter("to", endExclusive.atStartOfDay())
-                .setParameter("cancel", TrangThaiDH.CANCELLED)
+                .setParameter("excluded", NOT_SOLD)
                 .getResultList();
         Map<String, int[]> result = new HashMap<>();
         for (Object[] r : rows) {
@@ -480,10 +687,10 @@ public class SmartWarehouseService {
 
         String filterOrder = pastryId == null ? "" : " and od.pastry.id = :pid";
         var q2 = entityManager.createQuery("select od.pastry.id, o.ngayDatHang, od.soLuong, o.id "
-                + "from OrderDetail od join od.order o where o.ngayDatHang >= :from and o.trangThai <> :cancel"
+                + "from OrderDetail od join od.order o where o.ngayDatHang >= :from and o.trangThai not in :excluded"
                 + filterOrder, Object[].class)
                 .setParameter("from", from)
-                .setParameter("cancel", TrangThaiDH.CANCELLED);
+                .setParameter("excluded", NOT_SOLD);
         if (pastryId != null) q2.setParameter("pid", pastryId);
         for (Object[] r : q2.getResultList()) {
             if (r[0] == null || r[1] == null) continue;

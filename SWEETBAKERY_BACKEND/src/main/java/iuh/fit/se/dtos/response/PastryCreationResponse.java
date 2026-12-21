@@ -15,6 +15,9 @@ public class PastryCreationResponse {
     String id;
     String name;
     Double price;
+    Double salePrice;           // giá bán thực tế (giảm giá lô cận hạn nếu có)
+    Integer discountPercent;
+    LocalDateTime discountUntil;
     String description;
     String imageUrl;
 

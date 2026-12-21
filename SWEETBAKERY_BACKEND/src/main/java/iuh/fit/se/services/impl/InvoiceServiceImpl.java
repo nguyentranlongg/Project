@@ -147,7 +147,7 @@ public class InvoiceServiceImpl implements InvoiceService {
         double subtotal = 0;
         if (order.getOrderDetails() != null) {
             for (OrderDetail d : order.getOrderDetails()) {
-                double price = d.getPastry() != null && d.getPastry().getPrice() != null ? d.getPastry().getPrice() : 0;
+                double price = d.effectiveUnitPrice(); // đơn giá chốt lúc đặt (có giảm giá nếu có)
                 double line = price * d.getSoLuong();
                 subtotal += line;
                 Map<String, Object> it = new LinkedHashMap<>();

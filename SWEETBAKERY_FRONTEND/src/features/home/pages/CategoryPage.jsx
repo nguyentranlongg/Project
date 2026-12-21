@@ -93,7 +93,7 @@ export default function CategoryPage() {
     if (ranges.length === 0) return pastries;
 
     return pastries.filter((p) => {
-      let price = p.price;
+      let price = p.salePrice ?? p.price;
       if (typeof price === "string") {
         const cleaned = price.replace(/[^\d]/g, "");
         price = cleaned ? Number(cleaned) : NaN;
