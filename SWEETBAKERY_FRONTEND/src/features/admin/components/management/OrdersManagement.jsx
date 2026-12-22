@@ -124,6 +124,7 @@ export default function OrdersManagement() {
   };
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [confirmOrderId, setConfirmOrderId] = useState(null);
+  const [confirmTarget, setConfirmTarget] = useState("CONFIRMED");
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [refundOrder, setRefundOrder] = useState(null);
   const [showRefundModal, setShowRefundModal] = useState(false);
@@ -165,6 +166,9 @@ export default function OrdersManagement() {
   const canConfirmOrder = (order) =>
     (order.trangThai === "PAID" || order.trangThai === "PENDING") &&
     !(isQrTransferMethod(order.paymentMethod) && !isPaymentPaid(order));
+
+  // Đơn đã xác nhận, giao xong thì chuyển Hoàn thành (CONFIRMED -> COMPLETED)
+  const canCompleteOrder = (order) => order.trangThai === "CONFIRMED";
 
   const openQrModal = async (order) => {
     setQrOrder(order);
@@ -237,24 +241,26 @@ export default function OrdersManagement() {
     }
   };
 
-  // Confirm order (PAID -> CONFIRMED)
-  const handleConfirmOrder = (orderId) => {
+  // Confirm order (PAID -> CONFIRMED) hoặc hoàn thành đơn (CONFIRMED -> COMPLETED)
+  const handleConfirmOrder = (orderId, target = "CONFIRMED") => {
     setConfirmOrderId(orderId);
+    setConfirmTarget(target);
     setShowConfirmModal(true);
   };
 
   const confirmOrderStatus = async () => {
     if (!confirmOrderId) return;
+    const completing = confirmTarget === "COMPLETED";
     try {
-      await adminApi.updateOrderStatus(confirmOrderId, "CONFIRMED");
-      alert("Đã xác nhận đơn hàng!");
+      await adminApi.updateOrderStatus(confirmOrderId, confirmTarget);
+      alert(completing ? "Đơn hàng đã hoàn thành!" : "Đã xác nhận đơn hàng!");
       setShowConfirmModal(false);
       setConfirmOrderId(null);
       fetchOrders();
     } catch (err) {
-      console.error("Confirm order failed:", err);
+      console.error("Update order status failed:", err);
       const apiMessage = err.response?.data?.message || err.message;
-      alert(apiMessage || "Không thể xác nhận đơn hàng!");
+      alert(apiMessage || (completing ? "Không thể hoàn thành đơn hàng!" : "Không thể xác nhận đơn hàng!"));
     }
   };
 
@@ -399,6 +405,14 @@ export default function OrdersManagement() {
                         Xác nhận
                       </button>
                     )}
+                    {canCompleteOrder(order) && (
+                      <button
+                        onClick={() => handleConfirmOrder(order.id, "COMPLETED")}
+                        className="text-green-700 hover:text-green-800 font-medium"
+                      >
+                        Hoàn thành
+                      </button>
+                    )}
                     {canExportInvoice(order) && (
                       <button
                         onClick={() => handleExportInvoice(order.id)}
@@ -541,11 +555,20 @@ export default function OrdersManagement() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
             <div className="border-b border-slate-200 px-6 py-4">
-              <h3 className="text-xl font-bold text-slate-800">Xác nhận đơn hàng</h3>
-              <p className="text-sm text-slate-600 mt-1">Xác nhận đơn đã thanh toán để chuẩn bị giao hàng.</p>
+              <h3 className="text-xl font-bold text-slate-800">
+                {confirmTarget === "COMPLETED" ? "Hoàn thành đơn hàng" : "Xác nhận đơn hàng"}
+              </h3>
+              <p className="text-sm text-slate-600 mt-1">
+                {confirmTarget === "COMPLETED"
+                  ? "Đánh dấu đơn đã giao xong cho khách."
+                  : "Xác nhận đơn đã thanh toán để chuẩn bị giao hàng."}
+              </p>
             </div>
             <div className="p-6 space-y-4">
-              <p className="text-sm text-slate-700">Bạn có chắc muốn xác nhận đơn hàng <span className="font-semibold">{confirmOrderId}</span>?</p>
+              <p className="text-sm text-slate-700">
+                Bạn có chắc muốn {confirmTarget === "COMPLETED" ? "hoàn thành" : "xác nhận"} đơn hàng{" "}
+                <span className="font-semibold">{confirmOrderId}</span>?
+              </p>
             </div>
             <div className="flex gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
               <button
@@ -561,7 +584,7 @@ export default function OrdersManagement() {
                 onClick={confirmOrderStatus}
                 className="flex-1 rounded-lg bg-amber-600 px-4 py-2 text-white hover:bg-amber-700"
               >
-                Xác nhận
+                {confirmTarget === "COMPLETED" ? "Hoàn thành" : "Xác nhận"}
               </button>
             </div>
           </div>
